@@ -18,6 +18,7 @@ public:
     bool ready() const;
     const std::string& status() const;
     const std::string& binding() const;
+    std::string bindingDigest() const;
     const nlohmann::json& slotData() const;
     const std::set<int64_t>& locations() const;
     const nlohmann::json* item(size_t absoluteIndex) const;

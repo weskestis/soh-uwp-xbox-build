@@ -157,7 +157,7 @@ struct Session::Impl {
     void reset() {
         socket.reset(); protocol.reconnect(); outgoing.clear(); checks.clear(); goalSent=false;
         next=Clock::now()+std::chrono::seconds(delay);
-        delay=std::min(30,delay*2);
+        delay=(std::min)(30,delay*2);
         note("Connection lost; reconnecting");
     }
     void tick() {
@@ -218,6 +218,7 @@ bool Session::enabled() const { return impl->requested; }
 const std::string& Session::status() const { return impl->status; }
 bool Session::ready() const { return impl->protocol.ready; }
 const std::string& Session::binding() const { return impl->protocol.binding; }
+std::string Session::bindingDigest() const { return solo::sha256(impl->protocol.binding); }
 const Json& Session::slotData() const { return impl->protocol.options; }
 const std::set<int64_t>& Session::locations() const { return impl->protocol.locations; }
 const Json* Session::item(size_t cursor) const { const auto& history=impl->protocol.items; return ready() && cursor<history.size() ? &history[cursor] : nullptr; }

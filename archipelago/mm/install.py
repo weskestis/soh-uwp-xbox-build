@@ -24,11 +24,13 @@ def install(fusion, upstream):
     target.mkdir(parents=True, exist_ok=True)
     subprocess.run(["git", "-C", str(fusion), "apply", "--recount", "--check", str(HERE/"fusion-rando.patch")],check=True)
     subprocess.run(["git", "-C", str(fusion), "apply", "--recount", str(HERE/"fusion-rando.patch")],check=True)
+    subprocess.run(["git", "-C", str(fusion), "apply", "--check", str(HERE/"launch-profile.patch")],check=True)
+    subprocess.run(["git", "-C", str(fusion), "apply", str(HERE/"launch-profile.patch")],check=True)
     for name in MAPPING:
         (target/name).write_bytes(git(upstream, "show", f"{UPSTREAM}:mm/2s2h/Network/Archipelago/{name}", text=False))
     for name in ("Session.h","Session.cpp","Protocol.h","SoloRoom.h"):
         shutil.copy2(HERE.parent/"native"/name, target/name)
-    for name in ("Gameplay.cpp","ShopAndMapSlots.inc"):
+    for name in ("Gameplay.cpp","ShopAndMapSlots.inc","LaunchProfile.h","LaunchProfile.c","ProfileSaves.h"):
         shutil.copy2(HERE/name, target/name)
     # mm_lib already globs 2s2h recursively. Both C and C++ see the same
     # persistent item enum and extended save layout.

@@ -1,0 +1,157 @@
+diff --git a/2ship/2s2h/Rando/MiscBehavior/OnFileCreate.cpp b/2ship/2s2h/Rando/MiscBehavior/OnFileCreate.cpp
+index 96bac38..607f464 100644
+--- a/2ship/2s2h/Rando/MiscBehavior/OnFileCreate.cpp
++++ b/2ship/2s2h/Rando/MiscBehavior/OnFileCreate.cpp
+@@ -1,3 +1,4 @@
++#include "2s2h/Network/Archipelago/LaunchProfile.h"
+ #include "MiscBehavior.h"
+ #include "Rando/Rando.h"
+ #include "Rando/Spoiler/Spoiler.h"
+@@ -18,7 +19,7 @@ extern "C" {
+ // Very primitive randomizer implementation, when a save is created, if rando is enabled
+ // we set the save type to rando and shuffle all checks and persist the results to the save
+ void Rando::MiscBehavior::OnFileCreate(s16 fileNum) {
+-    if (CVarGetInteger("gRando.Enabled", 0)) {
++    if (MmLaunch_LocalRandomizer(CVarGetInteger("gRando.Enabled", 0))) {
+         gSaveContext.save.shipSaveInfo.saveType = SAVETYPE_RANDO;
+         // Zero out the rando struct
+         memset(&gSaveContext.save.shipSaveInfo.rando, 0, sizeof(gSaveContext.save.shipSaveInfo.rando));
+diff --git a/2ship/2s2h/SaveManager/SaveManager.cpp b/2ship/2s2h/SaveManager/SaveManager.cpp
+index a741621..a901312 100644
+--- a/2ship/2s2h/SaveManager/SaveManager.cpp
++++ b/2ship/2s2h/SaveManager/SaveManager.cpp
+@@ -1,4 +1,8 @@
+ #include "SaveManager.h"
++#include "2s2h/Network/Archipelago/ProfileSaves.h"
++
++const std::string& MmLaunch_Binding();
++std::string MmLaunch_SavePrefix();
+ 
+ #include <fstream>
+ #include <filesystem>
+@@ -162,18 +166,33 @@ void SaveManager_MoveInvalidSaveFile(const std::filesystem::path& fileName, cons
+     } catch (...) { SPDLOG_ERROR("Failed to move invalid save file"); }
+ }
+ 
++extern "C" void MmLaunch_RefreshFileSelect(void) {
++    if (gFileSelectState != nullptr) {
++        STOP_GAMESTATE(&gFileSelectState->state);
++        SET_NEXT_GAMESTATE(&gFileSelectState->state, FileSelect_Init, sizeof(FileSelectState));
++    }
++}
++
++static bool MatchesCurrentProfile(nlohmann::json& candidate) {
++    if (MmLaunch_Mode() == MM_LEGACY) return true;
++    try {
++        return SaveManager_MigrateSave(candidate) == 0 &&
++               mm_profile::matches(candidate, MmLaunch_Mode(), MmLaunch_Binding());
++    } catch (const std::exception&) { return false; }
++}
++
+ int SaveManager_GetOpenFileSlot() {
+-    std::string fileName = "file1.json";
++    std::string fileName = SaveManager_GetFileName(1);
+     if (!std::filesystem::exists(savesFolderPath / fileName)) {
+         return 1;
+     }
+ 
+-    fileName = "file2.json";
++    fileName = SaveManager_GetFileName(2);
+     if (!std::filesystem::exists(savesFolderPath / fileName)) {
+         return 2;
+     }
+ 
+-    fileName = "file3.json";
++    fileName = SaveManager_GetFileName(3);
+     if (!std::filesystem::exists(savesFolderPath / fileName)) {
+         return 3;
+     }
+@@ -197,7 +216,17 @@ FlashSave SaveManager_GetFlashSaveFromPages(u32 pageNum, u32 pageCount) {
+ }
+ 
+ std::string SaveManager_GetFileName(int fileNum, bool isBackup) {
+-    return "file" + std::to_string(fileNum) + (isBackup ? "backup" : "") + ".json";
++    const std::string base = "file" + std::to_string(fileNum) + (isBackup ? "backup" : "") + ".json";
++    const auto mode = MmLaunch_Mode();
++    if (mode == MM_LEGACY) return base;
++    const std::string profile = MmLaunch_SavePrefix() + base;
++    if (std::filesystem::exists(savesFolderPath / profile)) return profile;
++    // Prior releases shared three unprefixed slots. Reuse a matching save in place.
++    // A different mode or room always writes a separate file.
++    nlohmann::json previous;
++    const int result = SaveManager_ReadSaveFile(base, previous);
++    if ((result == 0 && MatchesCurrentProfile(previous)) || (result == -1 && mode == MM_NORMAL)) return base;
++    return profile;
+ }
+ 
+ std::string SaveManager_GetFileNameFromFlashSave(FlashSave flashSave) {
+@@ -241,7 +270,7 @@ std::string SaveManager_GetFileNameFromFlashSave(FlashSave flashSave) {
+                      flashSave == FLASH_SAVE_FILE_2_OWL_SAVE || flashSave == FLASH_SAVE_FILE_2_OWL_SAVE_BACKUP ||
+                      flashSave == FLASH_SAVE_FILE_3_OWL_SAVE || flashSave == FLASH_SAVE_FILE_3_OWL_SAVE_BACKUP;
+ 
+-    return "file" + std::to_string(fileNum) + (isBackup ? "backup" : "") + ".json";
++    return SaveManager_GetFileName(fileNum, isBackup);
+ }
+ 
+ bool SaveManager_HandleFileDropped(char* filePath) {
+@@ -266,6 +295,10 @@ bool SaveManager_HandleFileDropped(char* filePath) {
+             return false;
+         }
+ 
++        if (!MatchesCurrentProfile(j)) {
++            Notification::Emit({ .message = "This file belongs to a different Majora’s Mask mode or room." });
++            return false;
++        }
+         int saveSlot = SaveManager_GetOpenFileSlot();
+         if (saveSlot == -1) {
+             SPDLOG_ERROR("No save slot available");
+@@ -477,6 +510,7 @@ extern "C" s32 SaveManager_SysFlashrom_ReadData(void* saveBuffer, u32 pageNum, u
+         return -1;
+     }
+ 
++    if (!MatchesCurrentProfile(j)) return -1;
+     if (isOwlSave) {
+         if (!j.contains("owlSave")) {
+             return -1;
+diff --git a/2ship/src/code/main.c b/2ship/src/code/main.c
+index 297358d..f631c8e 100644
+--- a/2ship/src/code/main.c
++++ b/2ship/src/code/main.c
+@@ -48,6 +48,7 @@ s32 gScreenWidth = SCREEN_WIDTH;
+ s32 gScreenHeight = SCREEN_HEIGHT;
+ size_t gSystemHeapSize = 0;
+ 
++#include "2s2h/Network/Archipelago/LaunchProfile.h"
+ #include "zelda3d/mm3d_core_lifecycle.h"
+ 
+ int InitOTR(int argc, char* argv[]);
+@@ -82,6 +83,8 @@ int Zelda3D_CoreRun(int argc, char* argv[] /* void* arg*/) {
+ 
+     // FIRST, before anything can read it. The launcher may have run a game in this process already,
+     // and InitOTR below is exactly where a stale pointer from that run got dereferenced.
++    if (!MmLaunch_Select(argc, argv)) return 1;
++    MmLaunch_ResetSession();
+     Zelda3D_CoreRunBegin();
+     // A boot failure RETURNS now, it does not exit() the process. The launcher is still holding this
+     // core's dlopen handle and still owns the chooser and, in a switch sequence, the other game's
+diff --git a/2ship/src/overlays/gamestates/ovl_file_choose/z_file_nameset_NES.c b/2ship/src/overlays/gamestates/ovl_file_choose/z_file_nameset_NES.c
+index 1c0e919..433fa53 100644
+--- a/2ship/src/overlays/gamestates/ovl_file_choose/z_file_nameset_NES.c
++++ b/2ship/src/overlays/gamestates/ovl_file_choose/z_file_nameset_NES.c
+@@ -9,6 +9,7 @@
+ #include "z64rumble.h"
+ #include "misc/title_static/title_static.h"
+ #include "overlays/ovl_file_choose/ovl_file_choose.h"
++#include "2s2h/Network/Archipelago/LaunchProfile.h"
+ #include "BenPort.h"
+ #include "2s2h/BenGui/CosmeticEditor.h"
+ 
+@@ -513,7 +514,7 @@ void FileSelect_DrawNameEntry(GameState* thisx) {
+                                 }
+                             }
+ 
+-                            if (validName) {
++                            if (validName && MmLaunch_CanCreate()) {
+                                 Audio_PlaySfx(NA_SE_SY_FSEL_DECIDE_L);
+                                 gSaveContext.fileNum = this->buttonIndex;
+                                 time = CURRENT_TIME;

@@ -1,4 +1,6 @@
 #include "Session.h"
+#include "LaunchProfile.h"
+#include <memory>
 #include "ArchipelagoMapping.h"
 #include "ArchipelagoSlotData.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
@@ -15,9 +17,10 @@ extern "C" {
 }
 
 namespace {
+std::unique_ptr<zelda::ap::Session> active;
 zelda::ap::Session& client() {
-    static zelda::ap::Session instance("Majora's Mask Recompiled", 7);
-    return instance;
+    if (!active) active = std::make_unique<zelda::ap::Session>("Majora's Mask Recompiled",7);
+    return *active;
 }
 void notify(const std::string& text) {
     Notification::Emit({.message = "Archipelago", .suffix = text});
@@ -26,7 +29,7 @@ void notify(const std::string& text) {
 #include "ShopAndMapSlots.inc"
 
 bool bound() {
-    return IS_RANDO && client().ready() && client().binding() == gSaveContext.save.shipSaveInfo.rando.apBinding;
+    return MmLaunch_Mode() == MM_ARCHIPELAGO && IS_RANDO && client().ready() && client().binding() == gSaveContext.save.shipSaveInfo.rando.apBinding;
 }
 // MMRecompRando v0.9.5a reports sword, shield and all configured heart
 // inventory slots as soon as a new file reaches gameplay. The room's location
@@ -39,11 +42,7 @@ bool startingInventory(int64_t location) {
            (location >= kFirstHeartLocation && location < kFirstHeartLocation + 8);
 }
 void create(s16) {
-    if (!client().enabled() || CVarGetInteger("gRando.Enabled",0)) return;
-    if (!client().ready()) {
-        notify("Created an ordinary file. Connect the MM slot before creating a multiworld file.");
-        return;
-    }
+    if (MmLaunch_Mode() != MM_ARCHIPELAGO || !client().ready()) return;
     ApSlot::SlotData options;
     options.Parse(client().slotData());
     auto& save = gSaveContext.save;
@@ -130,7 +129,10 @@ void gameplay(Actor*) {
 }
 void init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateUpdate>([] {
+        if (MmLaunch_Mode() != MM_ARCHIPELAGO) return;
+        const bool firstBinding = client().binding().empty();
         client().poll();
+        if (firstBinding && !client().binding().empty()) MmLaunch_RefreshFileSelect();
         static std::string previous;
         if (client().enabled() && client().status() != previous) {
             previous=client().status();
@@ -140,11 +142,32 @@ void init() {
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnSaveInit>(create);
     GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorUpdate>(ACTOR_PLAYER,gameplay);
     GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameCompletion>([] {
-        if (IS_RANDO && gSaveContext.save.shipSaveInfo.rando.apBinding[0]) {
+        if (MmLaunch_Mode() == MM_ARCHIPELAGO && IS_RANDO && gSaveContext.save.shipSaveInfo.rando.apBinding[0]) {
             gSaveContext.save.shipSaveInfo.rando.apGoal = true;
             if (bound()) client().goal();
         }
     });
 }
 static RegisterShipInitFunc hooks(init);
+}
+
+extern "C" void MmLaunch_ResetSession(void) { active.reset(); }
+extern "C" int MmLaunch_CanCreate(void) {
+    if (MmLaunch_Mode() != MM_ARCHIPELAGO || client().ready()) return 1;
+    notify("Connect this Majora’s Mask slot before creating a file.");
+    return 0;
+}
+const std::string& MmLaunch_Binding() {
+    static const std::string empty;
+    return MmLaunch_Mode() == MM_ARCHIPELAGO ? client().binding() : empty;
+}
+std::string MmLaunch_SavePrefix() {
+    switch (MmLaunch_Mode()) {
+    case MM_NORMAL: return "normal-";
+    case MM_RANDOMIZER: return "randomizer-";
+    case MM_ARCHIPELAGO:
+        if (client().binding().empty()) return "archipelago-pending-";
+        return "archipelago-" + client().bindingDigest() + "-";
+    default: return {};
+    }
 }
