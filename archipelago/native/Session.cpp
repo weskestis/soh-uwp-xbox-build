@@ -1,5 +1,6 @@
 #include "Session.h"
 #include "Protocol.h"
+#include "SoloRoom.h"
 #include <windows.h>
 #include <combaseapi.h>
 #include <winrt/windows.foundation.h>
@@ -92,6 +93,7 @@ struct Session::Impl {
     Protocol protocol;
     bool loaded = false, enabled = false, goalSent = false, goalPending = false;
     std::unique_ptr<Socket> socket;
+    std::unique_ptr<SoloRoom> soloRoom;
     Clock::time_point next{}, deadline{};
     int delay = 1;
     std::deque<std::string> outgoing;
@@ -111,7 +113,10 @@ struct Session::Impl {
         loaded = true;
         profile = protocol.game == "Majora's Mask Recompiled" ? "mm" : "oot";
         folder = std::filesystem::path(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()) / L"Archipelago";
-        std::ifstream source(folder / (profile + ".json"),std::ios::binary);
+        auto overridePath=folder/(profile+"-solo.json");
+        const bool soloOverride=std::filesystem::exists(overridePath);
+        std::ifstream source(soloOverride ? overridePath : folder/(profile+".json"),std::ios::binary);
+        if (soloOverride && !source) throw PacketError("Could not open solo slot override");
         if (!source) return;
         auto settings = Json::parse(source);
         if (!settings.value("enabled",false)) return;
@@ -120,6 +125,11 @@ struct Session::Impl {
         protocol.name = settings.at("name").get<std::string>();
         protocol.expectedSeed = settings.value("expectedSeed",std::string());
         protocol.password = settings.value("password",std::string());
+        if (soloOverride && protocol.url.rfind("solo://",0)!=0) throw PacketError("Invalid solo slot override");
+        if (protocol.url.rfind("solo://",0)==0 && !protocol.name.empty()) {
+            soloRoom=std::make_unique<SoloRoom>(folder,protocol);
+            enabled=true; note("Solo room connected"); return;
+        }
         if (protocol.name.empty() || (protocol.url.rfind("wss://",0) != 0 && protocol.url.rfind("ws://",0) != 0)) {
             throw PacketError("Set a room URL and slot login in the hub");
         }
@@ -147,6 +157,10 @@ struct Session::Impl {
     void tick() {
         if (!loaded) load();
         if (!enabled) return;
+        if (soloRoom) {
+            if (Clock::now()>=next) { soloRoom->refresh(protocol); next=Clock::now()+std::chrono::milliseconds(500); }
+            return;
+        }
         if (!socket) {
             if (Clock::now()<next) return;
             try { socket=std::make_unique<Socket>(protocol.url); }
@@ -203,7 +217,19 @@ const std::set<int64_t>& Session::locations() const { return impl->protocol.loca
 const Json* Session::item(size_t cursor) const { const auto& history=impl->protocol.items; return ready() && cursor<history.size() ? &history[cursor] : nullptr; }
 void Session::check(int64_t id) {
     auto& p=impl->protocol;
-    if (ready() && p.locations.count(id) && !p.confirmed.count(id) && p.reported.insert(id).second) impl->checks.insert(id);
+    if (!ready() || !p.locations.count(id) || p.confirmed.count(id)) return;
+    if (impl->soloRoom) {
+        try { impl->soloRoom->commit(p,id); }
+        catch (const std::exception& e) { impl->enabled=false; p.reconnect(); impl->note(e.what()); }
+        return;
+    }
+    if (p.reported.insert(id).second) impl->checks.insert(id);
 }
-void Session::goal() { if (ready()) impl->goalPending=true; }
+void Session::goal() {
+    if (!ready()) return;
+    if (impl->soloRoom) {
+        try { impl->soloRoom->commit(impl->protocol,0,true); }
+        catch (const std::exception& e) { impl->enabled=false; impl->protocol.reconnect(); impl->note(e.what()); }
+    } else impl->goalPending=true;
+}
 }

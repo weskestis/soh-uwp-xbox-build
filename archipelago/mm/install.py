@@ -26,7 +26,7 @@ def install(fusion, upstream):
     subprocess.run(["git", "-C", str(fusion), "apply", "--recount", str(HERE/"fusion-rando.patch")],check=True)
     for name in MAPPING:
         (target/name).write_bytes(git(upstream, "show", f"{UPSTREAM}:mm/2s2h/Network/Archipelago/{name}", text=False))
-    for name in ("Session.h","Session.cpp","Protocol.h"):
+    for name in ("Session.h","Session.cpp","Protocol.h","SoloRoom.h"):
         shutil.copy2(HERE.parent/"native"/name, target/name)
     for name in ("Gameplay.cpp","ShopAndMapSlots.inc"):
         shutil.copy2(HERE/name, target/name)
