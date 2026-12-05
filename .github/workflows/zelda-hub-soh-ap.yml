@@ -3,7 +3,7 @@ name: Zelda UWP SoH Archipelago
 on:
   workflow_dispatch:
   push:
-    branches: [build/zelda-hub-soh-ap-20261205]
+    branches: [build/zelda-independent-soh-20261205]
     paths:
       - '.github/workflows/zelda-hub-soh-ap.yml'
       - 'zelda-hub-archipelago/**'
@@ -82,7 +82,11 @@ jobs:
           "ZELDA_AP_CPPWINRT=$projection" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Write-Host "Using C++/WinRT projection $($sdk.Name)"
       - name: Apply pinned SoH Archipelago integration
-        run: python zelda-hub-archipelago/soh/install.py .
+        run: |
+          python zelda-hub-archipelago/soh/install.py .
+          if ($LASTEXITCODE) { throw 'Native AP patch failed' }
+          python zelda-hub-archipelago/soh/profiles.py .
+          if ($LASTEXITCODE) { throw 'Independent title profile patch failed' }
       - name: Check out pinned Xbox dependencies
         uses: actions/checkout@v4
         with:
