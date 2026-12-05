@@ -28,11 +28,13 @@ $vendor="$work/headers/nlohmann"
 New-Item -ItemType Directory -Force $vendor | Out-Null
 Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
 if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne 'e832d339d9e0c042e7dff807754769d778cf5d6ae9730ce21eed56de99cb5e86'){throw 'JSON header digest mismatch'}
+$compile=@('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers")
+Run 'cl' ($compile + @('/c',"$source/room.cpp","$ap/Session.cpp"))
 foreach ($id in 1,2,3){
   $folder="$layout/Native/probe$id"
   New-Item -ItemType Directory -Force $folder | Out-Null
   Run 'cl' @('/nologo','/GS-','/O1','/LD',"/DPROBE_ID=$id","$source/dll.cpp",'/link','/noentry','/nodefaultlib','/machine:x64','/appcontainer',"/out:$folder/slotprobe.dll","/implib:$work/probe$id.lib")
-  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
+  Run 'cl' ($compile + @("/DPROBE_ID=$id","$source/probe.cpp","$work/room.obj","$work/Session.obj",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe"))
 }
 Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/probe.msix")
 $sign=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
@@ -154,7 +156,12 @@ try {
         $deadline=[datetime]::UtcNow.AddSeconds(40)
         while(-not (Test-Path "$local/$id.txt") -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 300}
         if(Test-Path "$local/room-failure.txt"){throw (Get-Content -Raw "$local/room-failure.txt")}
-        if(-not (Test-Path "$local/online-step-$step.json")){throw "Missing online native room step $step"}
+        if(-not (Test-Path "$local/online-step-$step.json")){
+            Get-ChildItem "$local/*.txt","$local/Archipelago/*-status.txt" | ForEach-Object {Write-Host "$($_.Name): $(Get-Content -Raw $_.FullName)"}
+            Get-Process -Name 'probe*','WWAHost' -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,Responding | Format-Table
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue | Where-Object {$_.Id -in 1000,1001,1002} | ForEach-Object { Write-Host $_.Message }
+            throw "Missing online native room step $step"
+        }
         Write-Host "Live Archipelago room: $(Get-Content -Raw "$local/online-step-$step.json")"
         $hub=Get-Process -Id $hubPid -ErrorAction SilentlyContinue
         if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}

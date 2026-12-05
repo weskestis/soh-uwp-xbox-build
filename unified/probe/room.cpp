@@ -3,7 +3,6 @@
 #include "TpSolo.h"
 #include <chrono>
 #include <thread>
-#include <winrt/Windows.UI.Core.h>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -54,9 +53,7 @@ static void onlineRoom(int index, const std::filesystem::path& local, int step) 
     const auto& remote = expected.at("expect");
     const auto location = expected.at("submit").get<int64_t>();
     zelda::ap::Session session(expected.at("game").get<std::string>(), 7);
-    auto dispatcher = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().Dispatcher();
     auto tick = [&] {
-        dispatcher.ProcessEvents(winrt::Windows::UI::Core::CoreProcessEventsOption::ProcessAllIfPresent);
         session.poll();
         std::this_thread::sleep_for(milliseconds(20));
     };
