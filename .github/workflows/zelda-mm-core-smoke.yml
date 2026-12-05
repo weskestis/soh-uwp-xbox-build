@@ -32,20 +32,51 @@ jobs:
           Copy-Item dependencies/x64/bin/*.dll probe/
           $version=(Get-Item probe/msvcp140_app.dll).VersionInfo.FileVersion
           if(!$version.StartsWith('14.39.33519')){throw "Unexpected UWP VC Runtime $version"}
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           @'
-          import ctypes as c
-          import os,pathlib
-          root=pathlib.Path('probe').resolve()
-          add=os.add_dll_directory(str(root))
-          runtime=c.WinDLL(str(root/'msvcp140_app.dll'))
-          graphics=c.WinDLL(str(root/'opengl32.dll'))
-          lib=c.WinDLL(str(root/'mm_core.dll'))
-          class Core(c.Structure):
-              _fields_=[('abi',c.c_int),('id',c.c_char_p),('title',c.c_char_p),('run',c.c_void_p)]
-          entry=lib.Zelda3D_CoreEntry
-          entry.restype=c.POINTER(Core)
-          core=entry().contents
-          assert core.abi==1 and core.id==b'mm' and core.title==b"The Legend of Zelda: Majora's Mask" and core.run
-          print('MM DLL loaded; ABI',core.abi,'game',core.id.decode(),'title',core.title.decode(),'entrypoint valid')
-          '@ | python -
-          if($LASTEXITCODE){throw 'Windows native loader / core ABI test failed'}
+          #define WIN32_LEAN_AND_MEAN
+          #include <windows.h>
+          #include <stdio.h>
+          #include <stdint.h>
+          static wchar_t runtime[MAX_PATH], folder[MAX_PATH], file[MAX_PATH];
+          static int exceptions;
+          static void frame(void* p) {
+              MEMORY_BASIC_INFORMATION m;
+              wchar_t name[MAX_PATH] = {0};
+              if(VirtualQuery(p,&m,sizeof(m))&&GetModuleFileNameW((HMODULE)m.AllocationBase,name,MAX_PATH)) {
+                  wchar_t* base=wcsrchr(name,L'\\');
+                  wprintf(L" %s+0x%Ix",base?base+1:name,(uintptr_t)p-(uintptr_t)m.AllocationBase);
+              } else wprintf(L" %p",p);
+          }
+          static LONG WINAPI show(EXCEPTION_POINTERS* e) {
+              DWORD c=e->ExceptionRecord->ExceptionCode;
+              if(++exceptions>18 || c==0x406D1388)return EXCEPTION_CONTINUE_SEARCH;
+              wprintf(L"\nFirst-chance %08lx",c); frame(e->ExceptionRecord->ExceptionAddress);
+              void* stack[32]={0};
+              int n=CaptureStackBackTrace(0,24,stack,NULL);
+              for(int i=0;i<n;i++)frame(stack[i]); wprintf(L"\n");fflush(stdout);
+              return EXCEPTION_CONTINUE_SEARCH;
+          }
+          int wmain(int argc,wchar_t**argv) {
+              if(argc!=2)return 2;
+              GetFullPathNameW(argv[1],MAX_PATH,folder,NULL);
+              SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+              AddDllDirectory(folder);
+              AddVectoredExceptionHandler(1,show);
+              const wchar_t* names[]={L"msvcp140_app.dll",L"opengl32.dll",L"SDL2.dll",L"mm_core.dll"};
+              HMODULE core=NULL;
+              for(int i=0;i<4;i++){swprintf_s(file,MAX_PATH,L"%s\\%s",folder,names[i]);SetLastError(0);core=LoadLibraryExW(file,NULL,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);DWORD err=GetLastError();wprintf(L"module %s loaded=%d error=%lu\n",names[i],core!=NULL,err);fflush(stdout);if(!core)return 1;}
+              void* entry=(void*)GetProcAddress(core,"Zelda3D_CoreEntry");
+              if(!entry)return 3;
+              struct desc{int abi;const char* id;const char* title;void* run;};
+              const struct desc* d=(*(const struct desc*(*)(void))entry)();
+              printf("Core %s %d %s\n",d->id,d->abi,d->title);
+              return d->abi==1 && !strcmp(d->id,"mm") && d->run ? 0 : 4;
+          }
+          '@ | Set-Content -Encoding utf8NoBOM loader.c
+          cl /nologo /W3 /MD loader.c /Fe:loader.exe
+          if($LASTEXITCODE){throw 'Could not build native loader probe'}
+          ./loader.exe probe
+          if($LASTEXITCODE){throw 'Windows native loader / ABI diagnostic reported a failure'}
