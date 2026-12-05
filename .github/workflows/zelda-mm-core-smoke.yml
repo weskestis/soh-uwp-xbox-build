@@ -1,0 +1,51 @@
+name: Verify linked MM engine loads on Windows
+on:
+  push:
+    branches: [codex/zelda-unified-mm-ap-20261205]
+    paths: [.github/workflows/zelda-mm-core-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 316898803ee4ad18c0d9ae6289114a188487e41a
+          path: core
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: SternXD/uwp-dep
+          ref: f5dbd58ee06a4b439bf260d641585dbc8bef3b86
+          path: dependencies
+          sparse-checkout: x64/bin
+          persist-credentials: false
+      - name: Load audited core and read its exported launcher descriptor
+        shell: pwsh
+        run: |
+          $required="65af7fa429e9406d8439c3a21cb58baa0cc7ba56aebdafdb9a257100ff397570"
+          Expand-Archive core/mm_core.zip -DestinationPath probe
+          if((Get-FileHash probe/mm_core.dll).Hash -ne $required){throw 'Mismatched engine digest'}
+          $framework="${env:ProgramFiles(x86)}/Microsoft SDKs/Windows Kits/10/ExtensionSDKs/Microsoft.VCLibs/14.0/Appx/Retail/x64/Microsoft.VCLibs.x64.14.00.appx"
+          [IO.Compression.ZipFile]::ExtractToDirectory($framework,(Resolve-Path probe).Path,$true)
+          Copy-Item dependencies/x64/bin/*.dll probe/
+          $version=(Get-Item probe/msvcp140_app.dll).VersionInfo.FileVersion
+          if(!$version.StartsWith('14.39.33519')){throw "Unexpected UWP VC Runtime $version"}
+          @'
+          import ctypes as c
+          import os,pathlib
+          root=pathlib.Path('probe').resolve()
+          add=os.add_dll_directory(str(root))
+          runtime=c.WinDLL(str(root/'msvcp140_app.dll'))
+          graphics=c.WinDLL(str(root/'opengl32.dll'))
+          lib=c.WinDLL(str(root/'mm_core.dll'))
+          class Core(c.Structure):
+              _fields_=[('abi',c.c_int),('id',c.c_char_p),('title',c.c_char_p),('run',c.c_void_p)]
+          entry=lib.Zelda3D_CoreEntry
+          entry.restype=c.POINTER(Core)
+          core=entry().contents
+          assert core.abi==1 and core.id==b'mm' and core.title==b"The Legend of Zelda: Majora's Mask" and core.run
+          print('MM DLL loaded; ABI',core.abi,'game',core.id.decode(),'title',core.title.decode(),'entrypoint valid')
+          '@ | python -
+          if($LASTEXITCODE){throw 'Windows native loader / core ABI test failed'}
