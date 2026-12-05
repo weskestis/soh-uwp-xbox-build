@@ -1,4 +1,4 @@
-"""Audit the two ordinal imports used by C++/WinRT against the linked WindowsApp.lib.
+"""Audit the error-reporting ordinal imports used by C++/WinRT against the linked WindowsApp.lib.
 
 The Fusion audit already checks named imports in dumpbin output. Extend that
 audit for Microsoft Store import-library records which specify an ordinal.
@@ -10,7 +10,7 @@ import re
 import shutil
 import struct
 
-ERROR_APIS = {200: "GetErrorInfo", 201: "SetErrorInfo"}
+ERROR_APIS = {6: "SysFreeString", 7: "SysStringLen", 200: "GetErrorInfo", 201: "SetErrorInfo"}
 
 
 def import_library_ordinals(path):
