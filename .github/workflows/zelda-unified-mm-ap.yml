@@ -5,6 +5,9 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: zelda-unified-mm-ap
+  cancel-in-progress: true
 jobs:
   core:
     runs-on: windows-2022

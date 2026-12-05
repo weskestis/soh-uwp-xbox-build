@@ -40,7 +40,9 @@ inline std::string sha256(const std::string& bytes) {
     auto hash = Core::HashAlgorithmProvider::OpenAlgorithm(Core::HashAlgorithmNames::Sha256());
     auto data = reinterpret_cast<const uint8_t*>(bytes.data());
     auto buffer = CryptographicBuffer::CreateFromByteArray(winrt::array_view<const uint8_t>(data,data+bytes.size()));
-    return winrt::to_string(CryptographicBuffer::EncodeToHexString(hash.HashData(buffer)));
+    auto hex=winrt::to_string(CryptographicBuffer::EncodeToHexString(hash.HashData(buffer)));
+    for (auto& c:hex) if (c>='A' && c<='F') c=static_cast<char>(c+('a'-'A'));
+    return hex;
 #else
     unsigned char digest[SHA256_DIGEST_LENGTH];
     SHA256(reinterpret_cast<const unsigned char*>(bytes.data()),bytes.size(),digest);

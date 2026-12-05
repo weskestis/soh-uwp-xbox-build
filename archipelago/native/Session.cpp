@@ -115,11 +115,15 @@ struct Session::Impl {
         folder = std::filesystem::path(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()) / L"Archipelago";
         auto overridePath=folder/(profile+"-solo.json");
         const bool soloOverride=std::filesystem::exists(overridePath);
+        requested=soloOverride;
         std::ifstream source(soloOverride ? overridePath : folder/(profile+".json"),std::ios::binary);
         if (soloOverride && !source) throw PacketError("Could not open solo slot override");
         if (!source) return;
         auto settings = Json::parse(source);
-        if (!settings.value("enabled",false)) return;
+        if (!settings.value("enabled",false)) {
+            if (soloOverride) throw PacketError("Solo slot override is incomplete");
+            return;
+        }
         requested=true;
         protocol.url = settings.at("url").get<std::string>();
         protocol.name = settings.at("name").get<std::string>();
