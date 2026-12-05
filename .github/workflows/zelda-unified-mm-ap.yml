@@ -4,7 +4,7 @@ on:
     branches: [codex/zelda-unified-mm-ap-20261205]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: zelda-unified-mm-ap
   cancel-in-progress: true
@@ -62,7 +62,12 @@ jobs:
         run: ./tools/ci/fusion_mm_windows.ps1 Compile -Core mm
       - name: Audit native Store imports
         run: ./tools/ci/fusion_mm_windows.ps1 Audit -Core mm
+      - name: Preserve audited engine in an isolated download branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ../unified/archipelago/mm/transfer.ps1
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: zelda-unified-mm-ap-x64
           path: fusion/scratch/fusion-mm-diagnostics/mm_core.dll
