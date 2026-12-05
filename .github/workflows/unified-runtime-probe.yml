@@ -1,0 +1,27 @@
+name: Zelda same-package runtime activation probe
+on:
+  push:
+    branches: [codex/zelda-multiworld-activation-probe-20261205]
+permissions:
+  contents: read
+jobs:
+  activation:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            unified/probe
+            unified/tiles
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Register the probe and launch each hidden engine from WWAHost
+        shell: powershell
+        run: ./unified/probe/run.ps1
+      - name: Capture Windows activation evidence
+        if: failure()
+        shell: powershell
+        run: |
+          Get-WinEvent -LogName Microsoft-Windows-AppModel-Runtime/Admin -MaxEvents 12 -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,Message | Format-List
+          Get-WinEvent -LogName Microsoft-Windows-AppXDeploymentServer/Operational -MaxEvents 12 -ErrorAction SilentlyContinue | Select-Object TimeCreated,Id,Message | Format-List

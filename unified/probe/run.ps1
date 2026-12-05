@@ -1,0 +1,53 @@
+$ErrorActionPreference='Stop'
+Set-StrictMode -Version Latest
+$source=$PSScriptRoot
+$work=Join-Path $env:RUNNER_TEMP 'activation-probe'
+$layout=Join-Path $work 'image'
+New-Item -ItemType Directory -Force "$layout/hub",$work | Out-Null
+Copy-Item "$source/index.html","$source/probe.js" "$layout/hub"
+Copy-Item "$source/../tiles/*.png" "$layout"
+python "$source/manifest.py" "$layout/AppxManifest.xml"
+if($LASTEXITCODE){throw 'manifest failed'}
+$sdk=Join-Path $env:WindowsSdkDir "bin/$($env:WindowsSDKVersion.TrimEnd('\'))/x64"
+$store=Join-Path $env:VCToolsInstallDir 'lib/x64/store'
+$inc=Join-Path $env:WindowsSdkDir "Include/$($env:WindowsSDKVersion.TrimEnd('\'))/cppwinrt"
+Set-Location $work
+function Run([string]$command,[string[]]$arguments) { & $command @arguments; if($LASTEXITCODE){throw "$command exited $LASTEXITCODE"} }
+foreach ($id in 1,2){
+  $folder="$layout/Native/probe$id"
+  New-Item -ItemType Directory -Force $folder | Out-Null
+  Run 'cl' @('/nologo','/GS-','/O1','/LD',"/DPROBE_ID=$id","$source/dll.cpp",'/link','/noentry','/nodefaultlib','/machine:x64','/appcontainer',"/out:$folder/slotprobe.dll","/implib:$work/probe$id.lib")
+  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP',"/DPROBE_ID=$id","/I$inc","$source/probe.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
+}
+Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/probe.msix")
+$sign=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
+Export-Certificate -Cert $sign -FilePath "$work/test.cer" | Out-Null
+Import-Certificate -FilePath "$work/test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+Run "$sdk/signtool.exe" @('sign','/fd','SHA256','/sha1',$sign.Thumbprint,"$work/probe.msix")
+Write-Host "Windows build $([Environment]::OSVersion.Version), session $((Get-Process -Id $PID).SessionId), user $([Security.Principal.WindowsIdentity]::GetCurrent().Name)"
+if(-not (Get-AppxPackage Microsoft.VCLibs.140.00 | Where-Object Architecture -eq X64)){
+  $vc=Get-ChildItem 'C:\Program Files (x86)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs' -Recurse -Filter 'Microsoft.VCLibs.x64.14.00.appx' | Where-Object FullName -like '*Retail*' | Select-Object -First 1
+  if(-not $vc){throw 'x64 Store VC runtime unavailable'}
+  Add-AppxPackage -Path $vc.FullName
+}
+Add-AppxPackage -Path "$work/probe.msix"
+$registered=Get-AppxPackage -Name WesKestis.MultiworldActivationProbe
+if(-not $registered){throw 'Registered package missing'}
+Write-Host "Package registered: $($registered.PackageFullName)"
+Add-Type -Path "$source/activate.cs"
+$local=Join-Path $env:LOCALAPPDATA "Packages/$($registered.PackageFamilyName)/LocalState"
+New-Item -ItemType Directory -Force $local | Out-Null
+foreach($id in 1,2){
+  [IO.File]::WriteAllText("$local/request.txt","$id")
+  $hubPid=[StartProbe]::Run("$($registered.PackageFamilyName)!Hub")
+  Write-Host "Hub PID $hubPid, request $id"
+  $deadline=[datetime]::UtcNow.AddSeconds(40)
+  while(-not (Test-Path "$local/$id.txt") -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 500}
+  Get-ChildItem $local -Filter '*.txt' | ForEach-Object { Write-Host "$($_.Name) => $(Get-Content -Raw $_.FullName)" }
+  if(-not (Test-Path "$local/$id.txt")){throw "No native marker for $id"}
+  $lines=[IO.File]::ReadAllLines("$local/$id.txt")
+  if($lines.Count -ne 3 -or $lines[0] -ne "$id" -or $lines[1] -notlike "*\Native\probe$id\slotprobe.dll" -or $lines[2] -ne "wk-native-probe-${id}:test"){throw "Wrong native marker or DLL path for $id"}
+  $hub=Get-Process -Id $hubPid -ErrorAction SilentlyContinue
+  if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}
+}
+Write-Host 'PASS: both hidden native targets produced distinct markers and reported the expected DLL path.'
