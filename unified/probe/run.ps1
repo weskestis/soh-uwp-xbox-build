@@ -29,7 +29,7 @@ foreach ($id in 1,2){
   $folder="$layout/Native/probe$id"
   New-Item -ItemType Directory -Force $folder | Out-Null
   Run 'cl' @('/nologo','/GS-','/O1','/LD',"/DPROBE_ID=$id","$source/dll.cpp",'/link','/noentry','/nodefaultlib','/machine:x64','/appcontainer',"/out:$folder/slotprobe.dll","/implib:$work/probe$id.lib")
-  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
+  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
 }
 Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/probe.msix")
 $sign=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
@@ -97,3 +97,18 @@ foreach($entry in $fixture){
     if($actual -ne $entry.Value){throw "Fixture differs after import: $($entry.Name)"}
     Write-Host "Imported file SHA-256 matched for $($entry.Name)"
 }
+
+$beforeUpgrade=(Get-FileHash $journal.FullName).Hash
+$document=[xml](Get-Content -Raw -Encoding UTF8 "$layout/AppxManifest.xml")
+$document.Package.Identity.Version='1.0.1.0'
+$document.Save("$layout/AppxManifest.xml")
+Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/upgrade.msix")
+Run "$sdk/signtool.exe" @('sign','/fd','SHA256','/sha1',$sign.Thumbprint,"$work/upgrade.msix")
+Add-AppxPackage -Path "$work/upgrade.msix" -ForceApplicationShutdown
+$updated=Get-AppxPackage -Name WesKestis.MultiworldActivationProbe
+if($updated.Version -ne '1.0.1.0' -or $updated.PackageFamilyName -ne $registered.PackageFamilyName){throw 'In-place update did not retain the family'}
+if((Get-FileHash $journal.FullName).Hash -ne $beforeUpgrade){throw 'Update changed solo progress'}
+foreach($entry in $fixture){
+    if((Get-FileHash "$local/$($entry.Name)").Hash.ToLower() -ne $entry.Value){throw 'Update lost Portal content'}
+}
+Write-Host 'PASS: in-place version update preserved family, room journal and both imported payloads.'
