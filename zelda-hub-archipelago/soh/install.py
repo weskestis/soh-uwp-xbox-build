@@ -30,6 +30,10 @@ change("include/z64save.h", "} ShipSaveContextData;", """    char apBinding[1024
     u32 apReceived;
     u8 apGoal;
 } ShipSaveContextData;""")
+change("soh/SaveManager.cpp", "void SaveManager::InitFile(bool isDebug) {", """void SaveManager::InitFile(bool isDebug) {
+    gSaveContext.ship.apBinding[0] = 0;
+    gSaveContext.ship.apReceived = 0;
+    gSaveContext.ship.apGoal = 0;""")
 change("soh/SaveManager.cpp", "void SaveManager::LoadBaseVersion4() {", """void SaveManager::LoadBaseVersion4() {
     auto& ship = gSaveContext.ship;
     SaveManager::Instance->LoadCharArray("apBinding", ship.apBinding, sizeof(ship.apBinding));
@@ -52,6 +56,26 @@ change(rando + "randomizer.cpp", "    // Gameplay stats: Update the time the ite
         return Return_Item_Entry(giEntry, RG_NONE);
     }
     // Gameplay stats: Update the time the item was obtained""")
+# Both the local queue and a remote delivery use the original effects for shop
+# equipment, Epona, beans and heart pieces. Only a local pickup records a check.
+delivery = "randomizer_item_delivery_hooks"
+change(rando + delivery + ".h", "void RandomizerOnItemReceiveHandler(GetItemEntry receivedItemEntry);",
+       "void RandomizerApplyReceivedItemEffects(GetItemEntry receivedItemEntry);\n"
+       "void RandomizerOnItemReceiveHandler(GetItemEntry receivedItemEntry);")
+path = root / (rando + delivery + ".cpp")
+source = path.read_text(encoding="utf-8")
+shared_effects = "void RandomizerApplyReceivedItemEffects(GetItemEntry receivedItemEntry) {"
+if shared_effects not in source:
+    handler = source.index("void RandomizerOnItemReceiveHandler(GetItemEntry receivedItemEntry) {")
+    start = source.index("    if (receivedItemEntry.modIndex == MOD_NONE) {", handler)
+    end = source.index("    if (loc->GetRandomizerCheck() == RC_SPIRIT_TEMPLE_SILVER_GAUNTLETS_CHEST", start)
+    original = source[start:end].rstrip()
+    for expected in ("RAND_INF_HAS_FOUND_GORON_TUNIC", "RG_MAGIC_BEAN_PACK", "EVENTCHKINF_EPONA_OBTAINED", "ITEM_HEART_PIECE"):
+        if expected not in original:
+            raise RuntimeError(f"Missing native item effect {expected}")
+    path.write_text(source[:handler] + shared_effects + "\n" + original + "\n}\n\n" +
+                    source[handler:start] + "    RandomizerApplyReceivedItemEffects(receivedItemEntry);\n\n" +
+                    source[end:], encoding="utf-8")
 change(rando + "option.h", "    Option() = default;", "    Option() = default;\n    uint8_t GetOptionDefault() const { return defaultOption; }")
 change(rando + "SeedContext.h", "    void ParseSpoiler(const char* spoilerFileName);", """    void PrepareArchipelagoSlot(const nlohmann::json& data, const std::map<int64_t, RandomizerCheck>& locations);
     void ParseSpoiler(const char* spoilerFileName);""")

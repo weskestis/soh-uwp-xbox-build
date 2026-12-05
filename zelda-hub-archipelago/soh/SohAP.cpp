@@ -3,6 +3,7 @@
 #include "soh/OTRGlobals.h"
 #include "soh/Enhancements/game-interactor/GameInteractor.h"
 #include "soh/Enhancements/randomizer/randomizer.h"
+#include "soh/Enhancements/randomizer/randomizer_item_delivery_hooks.h"
 #include "soh/Enhancements/randomizer/SeedContext.h"
 #include "soh/Enhancements/randomizer/static_data.h"
 #include "soh/Enhancements/randomizer/dungeon.h"
@@ -82,14 +83,7 @@ void Receive() {
         if (entry.getItemId == RG_ICE_TRAP) ++gSaveContext.ship.pendingIceTrapCount;
         else Randomizer_Item_Give(gPlayState, entry);
     } else throw std::runtime_error("Unsupported item type for " + std::string(name->second));
-    if (entry.gid == GID_HEART_CONTAINER || entry.gid == GID_HEART_PIECE) {
-        unsigned pieces = static_cast<uint32_t>(gSaveContext.inventory.questItems) >> 28;
-        if (pieces >= 4) {
-            gSaveContext.inventory.questItems = (gSaveContext.inventory.questItems & 0x0fffffffU) | ((pieces % 4) << 28);
-            gSaveContext.healthCapacity += static_cast<s16>(0x10 * (pieces / 4));
-        }
-        gSaveContext.healthAccumulator = 0x140;
-    }
+    RandomizerApplyReceivedItemEffects(entry);
     ++save.apReceived; // The inventory and cursor live in the same native save snapshot.
     Notification::Emit({ .prefix = "Archipelago", .message = name->second });
 }
@@ -133,7 +127,6 @@ extern "C" void SohAP_BindNewFile() {
     const auto ctx = Rando::Context::GetInstance();
     if (pendingBinding.empty() || !ctx->IsSeedGenerated() || ctx->GetSeedString() != pendingBinding) return;
     std::memcpy(save.apBinding, pendingBinding.c_str(), pendingBinding.size() + 1);
-    pendingBinding.clear();
     scanCountdown = 0;
 }
 
@@ -150,7 +143,11 @@ extern "C" void SohAP_Frame() {
             if (gSaveContext.ship.apGoal) GameSession().goal();
             scanCountdown = 90;
         } else --scanCountdown;
-        if (!GameInteractor::IsGameplayPaused()) Receive();
+        if (GameInteractor::IsPlayerInControl() && RandomizerItemQueueIsDrained()) {
+            Player* player = GET_PLAYER(gPlayState);
+            if (!(player->stateFlags1 & (PLAYER_STATE1_IN_ITEM_CS | PLAYER_STATE1_GETTING_ITEM | PLAYER_STATE1_CARRYING_ACTOR)))
+                Receive();
+        }
     } catch (const std::exception& ex) { Notify(ex.what()); }
 }
 
