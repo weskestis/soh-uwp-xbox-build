@@ -1,10 +1,11 @@
 #include "Session.h"
 #include "Protocol.h"
 #include <windows.h>
-#include <winrt/Windows.Foundation.h>
-#include <winrt/Windows.Networking.Sockets.h>
-#include <winrt/Windows.Storage.h>
-#include <winrt/Windows.Storage.Streams.h>
+#include <combaseapi.h>
+#include <winrt/windows.foundation.h>
+#include <winrt/windows.networking.sockets.h>
+#include <winrt/windows.storage.h>
+#include <winrt/windows.storage.streams.h>
 #include <chrono>
 #include <deque>
 #include <filesystem>

@@ -28,6 +28,16 @@ void notify(const std::string& text) {
 bool bound() {
     return IS_RANDO && client().ready() && client().binding() == gSaveContext.save.shipSaveInfo.rando.apBinding;
 }
+// MMRecompRando v0.9.5a reports sword, shield and all configured heart
+// inventory slots as soon as a new file reaches gameplay. The room's location
+// list filters out heart slots that do not exist for this seed.
+constexpr int64_t kSwordLocation = 0x3469420000037;
+constexpr int64_t kShieldLocation = 0x3469420000032;
+constexpr int64_t kFirstHeartLocation = 0x34694200d0000;
+bool startingInventory(int64_t location) {
+    return location == kSwordLocation || location == kShieldLocation ||
+           (location >= kFirstHeartLocation && location < kFirstHeartLocation + 8);
+}
 void create(s16) {
     if (!client().enabled() || CVarGetInteger("gRando.Enabled",0)) return;
     if (!client().ready()) {
@@ -44,6 +54,8 @@ void create(s16) {
     std::memset(&rando,0,sizeof(rando));
     std::memcpy(rando.foundDungeonKeys,save.saveInfo.inventory.dungeonKeys,sizeof(save.saveInfo.inventory.dungeonKeys));
     std::memcpy(rando.apBinding,client().binding().c_str(),client().binding().size()+1);
+    save.saveInfo.playerData.healthCapacity = 0x10;
+    save.saveInfo.playerData.health = 0x10;
     save.entrance = ENTRANCE(SOUTH_CLOCK_TOWN,0);
     save.cutsceneIndex = 0;
     save.hasTatl = true;
@@ -64,7 +76,7 @@ void create(s16) {
     size_t missing = 0;
     for (int64_t location : client().locations()) {
         RandoCheckId id = ApMapping::GetCheckFromApLocation(location);
-        if (id == RC_UNKNOWN) { ++missing; continue; }
+        if (id == RC_UNKNOWN) { if (!startingInventory(location)) ++missing; continue; }
         auto& check = rando.randoSaveChecks[id];
         check.randoItemId = RI_ARCHIPELAGO_ITEM;
         check.shuffled = true;
@@ -93,6 +105,9 @@ void gameplay(Actor*) {
     if (!bound()) return;
     auto& rando = gSaveContext.save.shipSaveInfo.rando;
     SyncTingleAliases();
+    client().check(kSwordLocation);
+    client().check(kShieldLocation);
+    for (int i = 0; i < 8; ++i) client().check(kFirstHeartLocation+i);
     for (const auto& [id,location] : ApMapping::CHECK_TO_AP_LOCATION) {
         if (rando.randoSaveChecks[id].obtained) client().check(location);
     }
