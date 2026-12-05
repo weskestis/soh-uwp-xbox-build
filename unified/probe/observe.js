@@ -2,6 +2,10 @@
     "use strict";
     var errors=[], done=false, count=0, phase=0, activity="";
     var local=Windows.Storage.ApplicationData.current.localFolder;
+    var loadedRequest=false, importedRequest=null;
+    local.tryGetItemAsync("imported-request.json").then(function(file){
+        return file ? Windows.Storage.FileIO.readTextAsync(file) : "";
+    }).then(function(raw){if(raw) importedRequest=JSON.parse(raw);loadedRequest=true;},function(error){report(false,String(error));});
     window.addEventListener("error", function (e) { errors.push(String(e.message || "script error")); });
     function id(s) { return document.getElementById(s); }
     function report(ok, detail) {
@@ -19,6 +23,19 @@
         try {
             if (++count>300) {report(false,"timed out before the hub finished its scan"); return;}
             if (!id("message") || !id("game-list") || !id("game-list").children.length) return;
+            if (!loadedRequest) return;
+            if (importedRequest) {
+                if (id("message").textContent!=="File scan complete") return;
+                var choice=document.querySelector("#solo-imported [data-campaign='"+importedRequest.id+"']");
+                if (!choice) return;
+                id("ap-tab").click();
+                choice.click();
+                var enter=id("solo-"+importedRequest.game);
+                if (!enter || enter.disabled) return;
+                done=true;
+                enter.click();
+                return;
+            }
             if (!phase && id("message").textContent==="File scan complete") {
                 if (id("game-list").children.length<6) throw Error("missing game cards");
                 id("imports-tab").click();

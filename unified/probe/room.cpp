@@ -87,10 +87,16 @@ static void onlineRoom(int index, const std::filesystem::path& local, int step) 
 // Each invocation runs in a fresh native AppContainer process. Checks and items
 // flow exclusively through the production Session; the fixture describes only expectations.
 void roomProof(int index, const std::filesystem::path& local) {
-    
     std::ifstream order(local / "step.txt");
     int step=0; order >> step;
     if (std::filesystem::exists(local / "online-room.json")) { onlineRoom(index,local,step); return; }
+    if (std::filesystem::exists(local / "imported-request.json")) {
+        std::ifstream selector(local / "soh/fusion-startup.txt");
+        std::string pair,game;
+        selector >> pair >> game;
+        if (pair!="oot-mm" || (game!="oot" && game!="mm")) throw std::runtime_error("Invalid native Fusion startup selector");
+        index = game=="oot" ? 1 : 2;
+    }
     const auto expected = readJson(local / "room-expected.json");
     if (step<1 || step>6) throw std::runtime_error("Unknown room probe step");
     const auto& me=expected.at(std::to_string(index));

@@ -26,6 +26,9 @@ for i in range(5):
  if i in (1,2,3):
   ext=E.SubElement(E.SubElement(app,ns('Extensions')),f'{{{U}}}Extension',Category='windows.protocol')
   E.SubElement(ext,f'{{{U}}}Protocol',Name=f'wk-native-probe-{i}')
+  if i==1:
+   fusion=E.SubElement(app.find(ns('Extensions')),f'{{{U}}}Extension',Category='windows.protocol')
+   E.SubElement(fusion,f'{{{U}}}Protocol',Name='wk-zelda-fusion')
 capabilities=E.SubElement(package,ns('Capabilities'))
 for name in ('internetClient','privateNetworkClientServer'):
  E.SubElement(capabilities,ns('Capability'),Name=name)

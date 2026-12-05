@@ -13,7 +13,12 @@ if($ui -notlike '*src="solo-import.js"*'){
     $ui=$ui.Replace('</head>','<script defer src="solo-import.js"></script></head>')
 }
 [IO.File]::WriteAllText("$layout/hub/index.html",$ui,(New-Object Text.UTF8Encoding($false)))
-$catalog=@{schema=1;engines=@('fusion','twilight','wwhd','wwgc')|ForEach-Object{@{id=$_;scheme="wk-zelda-$_";version='1.0.0.0'}}}
+$engines=@('fusion','twilight','wwhd','wwgc')|ForEach-Object{
+    $entry=@{id=$_;scheme="wk-zelda-$_";version='1.0.0.0'}
+    if($_ -eq 'fusion'){$entry['archipelago']=@('oot','mm');$entry['solo']=@('oot','mm')}
+    $entry
+}
+$catalog=@{schema=1;engines=$engines}
 [IO.File]::WriteAllText("$layout/hub/engines.json",($catalog|ConvertTo-Json -Depth 4))
 Copy-Item "$source/../tiles/*.png" "$layout"
 python "$source/manifest.py" "$layout/AppxManifest.xml"
@@ -120,6 +125,33 @@ foreach($entry in $fixture){
     Write-Host "Imported file SHA-256 matched for $($entry.Name)"
 }
 
+# Select the newly imported room and its real named slots through the production UI.
+$env:SKIP_REQUIREMENTS_UPDATE='1'
+$env:PYTHONUTF8='1'
+Run python @("$source/online-fixture.py",$serverSource,$work,$local,'imported')
+$uiHost=Get-Process -Id $uiProcess -ErrorAction SilentlyContinue
+if($uiHost -and $uiHost.ProcessName -eq 'WWAHost'){Stop-Process -Id $uiProcess -Force; $uiHost.WaitForExit()}
+$importedId='5588e1a18f565b16fba4e27ff0ae2399772a2252c01fc97199a53e982d87689c'
+$step=0
+foreach($game in 'oot','mm','oot','mm'){
+    $step++
+    Remove-Item -ErrorAction SilentlyContinue "$local/room-step-$step.json","$local/1.txt"
+    [IO.File]::WriteAllText("$local/step.txt","$step")
+    [IO.File]::WriteAllText("$local/imported-request.json",(@{id=$importedId;game=$game}|ConvertTo-Json -Compress))
+    $uiProcess=[StartProbe]::Run("$($registered.PackageFamilyName)!Ui")
+    $deadline=[datetime]::UtcNow.AddSeconds(35)
+    while(-not (Test-Path "$local/1.txt") -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 250}
+    if(Test-Path "$local/room-failure.txt"){throw (Get-Content -Raw "$local/room-failure.txt")}
+    if(-not (Test-Path "$local/room-step-$step.json")){throw "Imported seed failed to launch native $game via its UI"}
+    $evidence=Get-Content -Raw "$local/room-step-$step.json" | ConvertFrom-Json
+    if($evidence.binding -notlike "*$importedId*" -or $evidence.binding -notlike "*$(if($game -eq 'oot'){'Ocarina'}else{'Mask'})*"){throw 'Wrong imported slot'}
+    if((Get-Content -Raw "$local/1.txt") -notlike '*wk-zelda-fusion:*'){throw 'Wrong imported campaign protocol'}
+    Write-Host "Imported campaign native: $(Get-Content -Raw "$local/room-step-$step.json")"
+    $uiHost=Get-Process -Id $uiProcess -ErrorAction SilentlyContinue
+    if($uiHost -and $uiHost.ProcessName -eq 'WWAHost'){Stop-Process -Id $uiProcess -Force; $uiHost.WaitForExit()}
+}
+Remove-Item "$local/imported-request.json"
+Write-Host 'PASS: WWAHost selected imported generated slots and its native package protocol exchanged both real items after cold relaunch.'
 $beforeUpgrade=(Get-FileHash $journal.FullName).Hash
 $document=[xml](Get-Content -Raw -Encoding UTF8 "$layout/AppxManifest.xml")
 $document.Package.Identity.Version='1.0.1.0'
