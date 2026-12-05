@@ -1,0 +1,74 @@
+name: Zelda Unified AP - native MM core
+on:
+  push:
+    branches: [codex/zelda-unified-mm-ap-20261205]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  core:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: fusion
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: unified
+          persist-credentials: false
+          sparse-checkout: archipelago
+      - uses: actions/checkout@v4
+        with:
+          ref: 8d296f52b48795363fc1ab899cbd7ed694865ba8
+          path: fusion
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: xirba13/2ship2harkinian-archipelago
+          ref: 6b8e5e9ad4914a06371d2da41cebbf106b885cba
+          path: mm-ap-upstream
+          persist-credentials: false
+          sparse-checkout: mm/2s2h/Network/Archipelago
+      - uses: actions/checkout@v4
+        with:
+          repository: SternXD/uwp-dep
+          ref: f5dbd58ee06a4b439bf260d641585dbc8bef3b86
+          path: fusion/scratch/uwp-dep
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          ref: 9e593bb18ea69cc5095e012465dcd675a822ed0d
+          path: fusion/scratch/vcpkg
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: fusion/scratch/vcpkg-cache
+          key: fusion-store-vcpkg-${{ runner.os }}-9e593bb18ea69cc5095e012465dcd675a822ed0d-${{ hashFiles('fusion/cmake/vcpkg-uwp-ports/**') }}
+          restore-keys: |
+            fusion-store-vcpkg-${{ runner.os }}-9e593bb18ea69cc5095e012465dcd675a822ed0d-
+      - name: Install reviewed native MM hooks
+        run: python ../unified/archipelago/mm/install.py . ../mm-ap-upstream
+      - name: Install native Store dependencies
+        run: ./tools/ci/fusion_mm_windows.ps1 Dependencies -Core mm
+      - name: Configure Xbox x64 Store CRT
+        run: ./tools/ci/fusion_mm_windows.ps1 Configure -Core mm
+      - name: Compile multiworld core
+        run: ./tools/ci/fusion_mm_windows.ps1 Compile -Core mm
+      - name: Audit native Store imports
+        run: ./tools/ci/fusion_mm_windows.ps1 Audit -Core mm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zelda-unified-mm-ap-x64
+          path: fusion/scratch/fusion-mm-diagnostics/mm_core.dll
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: zelda-unified-mm-ap-diagnostics
+          path: |
+            fusion/scratch/fusion-mm-diagnostics/*.log
+            fusion/scratch/vcpkg/buildtrees/*/*.log
+          if-no-files-found: ignore

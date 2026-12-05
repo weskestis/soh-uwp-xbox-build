@@ -1,0 +1,167 @@
+diff --git a/2ship/2s2h/BenJsonConversions.hpp b/2ship/2s2h/BenJsonConversions.hpp
+index f6447ba..a68141c 100644
+--- a/2ship/2s2h/BenJsonConversions.hpp
++++ b/2ship/2s2h/BenJsonConversions.hpp
+@@ -58,6 +58,9 @@ inline void to_json(json& j, const RandoSaveInfo& rando) {
+         { "randoStartingItems", rando.randoStartingItems },
+         { "foundDungeonKeys", rando.foundDungeonKeys },
+         { "foundTriforcePieces", rando.foundTriforcePieces },
++        { "apItemsReceived", rando.apItemsReceived },
++        { "apBinding", std::string(rando.apBinding) },
++        { "apGoal", rando.apGoal },
+     };
+ }
+ 
+@@ -70,6 +73,16 @@ inline void from_json(const json& j, RandoSaveInfo& rando) {
+     j.at("randoStartingItems").get_to(rando.randoStartingItems);
+     j.at("foundDungeonKeys").get_to(rando.foundDungeonKeys);
+     j.at("foundTriforcePieces").get_to(rando.foundTriforcePieces);
++    // Added after save version 7; tolerate older saves without a migration
++    rando.apItemsReceived = j.value("apItemsReceived", 0u);
++    rando.apGoal = j.value("apGoal", false);
++    const auto binding = j.value("apBinding", std::string());
++    if (binding.size() >= sizeof(rando.apBinding) || binding.find(char(0)) != std::string::npos) {
++        throw std::runtime_error("Invalid Archipelago save identity");
++    }
++    std::copy(binding.begin(), binding.end(), rando.apBinding);
++    rando.apBinding[binding.size()] = 0;
+ }
+ 
+ inline void to_json(json& j, const Vec3f& vec) {
+diff --git a/2ship/2s2h/Rando/DrawItem.cpp b/2ship/2s2h/Rando/DrawItem.cpp
+index f0c9c48..21e59a5 100644
+--- a/2ship/2s2h/Rando/DrawItem.cpp
++++ b/2ship/2s2h/Rando/DrawItem.cpp
+@@ -491,6 +491,66 @@ void DrawTycoonWallet() {
+     CLOSE_DISPS(gPlayState->state.gfxCtx);
+ }
+ 
++#ifdef ENABLE_ARCHIPELAGO
++// The Archipelago logo (its ring of six colored dots), built once at runtime
++// as vertex-colored discs so no custom texture/OTR asset is needed.
++static void DrawArchipelagoItem() {
++    static Vtx discVtx[6][7];
++    static bool vtxInitialized = false;
++    static const uint8_t discColors[6][3] = {
++        { 230, 50, 50 },  // red
++        { 240, 145, 35 }, // orange
++        { 235, 215, 50 }, // yellow
++        { 70, 200, 90 },  // green
++        { 65, 125, 235 }, // blue
++        { 165, 80, 210 }, // purple
++    };
++
++    if (!vtxInitialized) {
++        const float ringRadius = 14.0f;
++        const float discRadius = 6.5f;
++        for (int d = 0; d < 6; d++) {
++            float angle = (float)(M_PI / 2.0 + d * (M_PI / 3.0));
++            float cx = ringRadius * cosf(angle);
++            float cy = ringRadius * sinf(angle);
++            for (int v = 0; v < 7; v++) {
++                Vtx* vtx = &discVtx[d][v];
++                if (v == 0) {
++                    vtx->v.ob[0] = (s16)cx;
++                    vtx->v.ob[1] = (s16)cy;
++                } else {
++                    float va = (float)((v - 1) * (M_PI / 3.0));
++                    vtx->v.ob[0] = (s16)(cx + discRadius * cosf(va));
++                    vtx->v.ob[1] = (s16)(cy + discRadius * sinf(va));
++                }
++                vtx->v.ob[2] = 0;
++                vtx->v.flag = 0;
++                vtx->v.tc[0] = vtx->v.tc[1] = 0;
++                vtx->v.cn[0] = discColors[d][0];
++                vtx->v.cn[1] = discColors[d][1];
++                vtx->v.cn[2] = discColors[d][2];
++                vtx->v.cn[3] = 255;
++            }
++        }
++        vtxInitialized = true;
++    }
++
++    OPEN_DISPS(gPlayState->state.gfxCtx);
++    Gfx_SetupDL25_Opa(gPlayState->state.gfxCtx);
++    MATRIX_FINALIZE_AND_LOAD(POLY_OPA_DISP++, gPlayState->state.gfxCtx);
++    gDPSetCombineMode(POLY_OPA_DISP++, G_CC_SHADE, G_CC_SHADE);
++    gSPClearGeometryMode(POLY_OPA_DISP++, G_LIGHTING | G_CULL_BACK);
++    for (int d = 0; d < 6; d++) {
++        gSPVertex(POLY_OPA_DISP++, (uintptr_t)discVtx[d], 7, 0);
++        for (int t = 0; t < 6; t++) {
++            gSP1Triangle(POLY_OPA_DISP++, 0, 1 + t, 1 + ((t + 1) % 6), 0);
++        }
++    }
++    gSPSetGeometryMode(POLY_OPA_DISP++, G_LIGHTING | G_CULL_BACK);
++    CLOSE_DISPS(gPlayState->state.gfxCtx);
++}
++#endif // ENABLE_ARCHIPELAGO
++
+ void Rando::DrawItem(RandoItemId randoItemId, RandoCheckId randoCheckId, Actor* actor) {
+     // Apply hilites with actor world pos before drawing
+     if (actor != NULL) {
+@@ -673,6 +733,11 @@ void Rando::DrawItem(RandoItemId randoItemId, RandoCheckId randoCheckId, Actor*
+         case RI_NONE:
+         case RI_UNKNOWN:
+             break;
++#ifdef ENABLE_ARCHIPELAGO
++        case RI_ARCHIPELAGO_ITEM:
++            DrawArchipelagoItem();
++            break;
++#endif
+         default:
+             GetItem_Draw(gPlayState, Rando::StaticData::Items[randoItemId].drawId);
+             break;
+diff --git a/2ship/2s2h/Rando/GiveItem.cpp b/2ship/2s2h/Rando/GiveItem.cpp
+index c420526..0102d8c 100644
+--- a/2ship/2s2h/Rando/GiveItem.cpp
++++ b/2ship/2s2h/Rando/GiveItem.cpp
+@@ -382,6 +382,7 @@ void Rando::GiveItem(RandoItemId randoItemId) {
+             break;
+         case RI_JUNK:
+         case RI_NONE:
++        case RI_ARCHIPELAGO_ITEM: // belongs to another Archipelago world; the server grants it to its owner
+             break;
+         default:
+             Item_Give(gPlayState, Rando::StaticData::Items[randoItemId].itemId);
+diff --git a/2ship/2s2h/Rando/StaticData/Items.cpp b/2ship/2s2h/Rando/StaticData/Items.cpp
+index 2a5f16c..3239397 100644
+--- a/2ship/2s2h/Rando/StaticData/Items.cpp
++++ b/2ship/2s2h/Rando/StaticData/Items.cpp
+@@ -81,6 +81,7 @@ std::map<RandoItemId, RandoStaticItem> Items = {
+     RI(RI_HEART_CONTAINER,            "a",    "Heart Container",            RITYPE_HEALTH,          ITEM_HEART_CONTAINER,            GI_HEART_CONTAINER,          GID_HEART_CONTAINER),
+     RI(RI_HEART_PIECE,                "a",    "Heart Piece",                RITYPE_HEALTH,          ITEM_HEART_PIECE,                GI_HEART_PIECE,              GID_HEART_PIECE),
+     RI(RI_HOOKSHOT,                   "the",  "Hookshot",                   RITYPE_MAJOR,           ITEM_HOOKSHOT,                   GI_HOOKSHOT,                 GID_HOOKSHOT),
++    RI(RI_ARCHIPELAGO_ITEM,           "an",   "Archipelago Parcel",  RITYPE_MAJOR,           ITEM_NONE,                       GI_NONE,                     GID_MOONS_TEAR),
+     RI(RI_JUNK,                       "",     "Junk",                       RITYPE_JUNK,            ITEM_NONE,                       GI_NONE,                     GID_NONE),
+     RI(RI_LENS,                       "the",  "Lens of Truth",              RITYPE_MAJOR,           ITEM_LENS_OF_TRUTH,              GI_LENS_OF_TRUTH,            GID_LENS),
+     RI(RI_LETTER_TO_KAFEI,            "the",  "Letter to Kafei",            RITYPE_MAJOR,           ITEM_LETTER_TO_KAFEI,            GI_LETTER_TO_KAFEI,          GID_LETTER_TO_KAFEI),
+diff --git a/2ship/2s2h/Rando/Types.h b/2ship/2s2h/Rando/Types.h
+index 717ab6f..1dd75d0 100644
+--- a/2ship/2s2h/Rando/Types.h
++++ b/2ship/2s2h/Rando/Types.h
+@@ -2606,7 +2606,10 @@ typedef enum {
+     RI_WOODFALL_MAP,
+     RI_WOODFALL_SMALL_KEY,
+     RI_WOODFALL_STRAY_FAIRY,
+-    RI_MAX_TRAP, // Just used for ice trap ice cube model
++    // Appended at the end on purpose: RandoItemId values are persisted in
++    // saves, so new entries must not shift existing ones.
++    RI_MAX_TRAP,         // Just used for ice trap ice cube model
++    RI_ARCHIPELAGO_ITEM, // Network grants are indexed by the server
+     RI_MAX,
+ } RandoItemId;
+ 
+diff --git a/2ship/include/z64save.h b/2ship/include/z64save.h
+index 2f7bda3..43d403d 100644
+--- a/2ship/include/z64save.h
++++ b/2ship/include/z64save.h
+@@ -388,6 +388,9 @@ typedef struct RandoSaveInfo {
+     u16 randoStartingItems[256]; // Max 256 starting items, using u16 in case we add more than 255 items
+     s8 foundDungeonKeys[9]; // Tracks the number of dungeon keys found, opposed to the number of keys in the inventory
+     u16 foundTriforcePieces;
++    bool apGoal;
++    char apBinding[1024];
++    u32 apItemsReceived; // Archipelago: count of multiworld items already applied to this save (next expected index)
+ } RandoSaveInfo;
+ 
+ // These are values added by 2S2H that we need to be persisted to the save file
