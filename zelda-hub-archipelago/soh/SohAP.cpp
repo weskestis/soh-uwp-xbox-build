@@ -23,7 +23,7 @@ namespace {
 using namespace Rando;
 // Generated from the Ship of Harkinian 1.4.2 APWorld's actual ID tables.
 #include "WorldNames.inc"
-zelda::ap::Session& Room() {
+zelda::ap::Session& GameSession() {
     static zelda::ap::Session room("Ship of Harkinian", 7);
     return room;
 }
@@ -41,7 +41,7 @@ void Notify(const std::string& message) {
 
 std::map<int64_t, RandomizerCheck> ResolveLocations() {
     std::map<int64_t, RandomizerCheck> result;
-    for (auto id : Room().locations()) {
+    for (auto id : GameSession().locations()) {
         auto name = locationNames.find(id);
         if (name == locationNames.end()) throw std::runtime_error("Unknown SoH location " + std::to_string(id));
         auto rc = StaticData::locationNameToEnum.find(name->second);
@@ -54,17 +54,21 @@ std::map<int64_t, RandomizerCheck> ResolveLocations() {
 }
 bool Bound() {
     return GameInteractor::IsSaveLoaded() && IS_RANDO &&
-           gSaveContext.ship.apBinding[0] && Room().ready() &&
-           Room().binding() == gSaveContext.ship.apBinding;
+           gSaveContext.ship.apBinding[0] && GameSession().ready() &&
+           GameSession().binding() == gSaveContext.ship.apBinding;
 }
 void Receive() {
     auto& save = gSaveContext.ship;
-    const auto* packet = Room().item(save.apReceived);
+    const auto* packet = GameSession().item(save.apReceived);
     if (!packet) return;
     const int64_t id = packet->at("item").get<int64_t>();
     auto name = itemNames.find(id);
     if (name == itemNames.end()) throw std::runtime_error("Unmapped item ID " + std::to_string(id));
-    auto resolved = StaticData::itemNameToEnum.find(name->second);
+    // The Fusion branch renamed two Treasure Chest Game items after the 1.4 APWorld.
+    const char* nativeName = name->second;
+    if (id == 113) nativeName = "Chest Game Small Key";
+    if (id == 123) nativeName = "Chest Game Key Ring";
+    auto resolved = StaticData::itemNameToEnum.find(nativeName);
     if (resolved == StaticData::itemNameToEnum.end() || resolved->second == RG_NONE)
         throw std::runtime_error("Unsupported item " + std::string(name->second));
     auto rg = resolved->second;
@@ -92,7 +96,7 @@ void Receive() {
 } // namespace
 
 extern "C" int SohAP_Prepare() {
-    auto& room = Room();
+    auto& room = GameSession();
     room.poll();
     pendingBinding.clear();
     if (!room.enabled()) return -1;
@@ -135,15 +139,15 @@ extern "C" void SohAP_BindNewFile() {
 
 extern "C" void SohAP_Frame() {
     try {
-        Room().poll();
+        GameSession().poll();
         if (!Bound()) { scanCountdown = 0; return; }
         if (scanCountdown == 0) {
             slotLocations = ResolveLocations();
             const auto ctx = Rando::Context::GetInstance();
             for (const auto& [id, rc] : slotLocations) {
-                if (ctx->GetItemLocation(rc)->HasObtained()) Room().check(id);
+                if (ctx->GetItemLocation(rc)->HasObtained()) GameSession().check(id);
             }
-            if (gSaveContext.ship.apGoal) Room().goal();
+            if (gSaveContext.ship.apGoal) GameSession().goal();
             scanCountdown = 90;
         } else --scanCountdown;
         if (!GameInteractor::IsGameplayPaused()) Receive();
@@ -153,5 +157,5 @@ extern "C" void SohAP_Frame() {
 extern "C" void SohAP_Goal() {
     if (!IS_RANDO || !gSaveContext.ship.apBinding[0]) return;
     gSaveContext.ship.apGoal = 1;
-    if (Bound()) Room().goal();
+    if (Bound()) GameSession().goal();
 }

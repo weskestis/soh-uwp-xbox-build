@@ -21,7 +21,7 @@ def change(relative, anchor, replacement):
 
 for filename in ("SohAP.cpp", "SohAP.h", "WorldNames.inc", "PrepareSlot.inc", "WorldOptions.inc"):
     shutil.copyfile(here / filename, ap / filename)
-for filename in ("Session.cpp", "Session.h", "Protocol.h"):
+for filename in ("Session.cpp", "Session.h", "Protocol.h", "SoloRoom.h"):
     shutil.copyfile(here.parent / "native" / filename, ap / filename)
 
 rando = "soh/Enhancements/randomizer/"

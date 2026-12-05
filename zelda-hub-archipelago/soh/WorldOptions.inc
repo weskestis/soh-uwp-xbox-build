@@ -38,7 +38,7 @@
     mOptions[RSK_RAINBOW_BRIDGE_DUNGEON_COUNT].Set(slotData.at("rainbow_bridge_dungeons_required"));
     mOptions[RSK_RAINBOW_BRIDGE_TOKEN_COUNT].Set(slotData.at("rainbow_bridge_skull_tokens_required"));
     mOptions[RSK_BRIDGE_OPTIONS].Set(slotData.at("rainbow_bridge_greg_modifier"));
-    if (slotData.at("skip_ganons_trials") == 0) {
+    if (slotData.at("ganons_trials") == 0) {
         mOptions[RSK_GANONS_TRIALS].Set(RO_GANONS_TRIALS_SKIP);
         mOptions[RSK_TRIAL_COUNT].Set(0);
         mTrials->SkipAll();
