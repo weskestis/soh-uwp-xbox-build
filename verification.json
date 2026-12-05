@@ -1,0 +1,10 @@
+{
+  "source": "e561d3d06cb85a9e42a0256f72d263782765b528",
+  "run": "47507513525",
+  "run_attempt": "1",
+  "file": "mm_core.dll",
+  "bytes": 19959296,
+  "sha256": "8f1dbb623a2a58244730914c6c9aba74bf66f55d91ff0d0f86abdb99ba3a7f5b",
+  "archive_bytes": 8203618,
+  "archive_sha256": "89ac8d8a5f80c6b8a838fb26bc1f6eb8424b76ab435e6a6f721e120ab1b181f2"
+}
