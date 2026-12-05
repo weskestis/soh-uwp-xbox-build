@@ -13,7 +13,7 @@ for k,v in [('DisplayName','Activation Probe'),('PublisherDisplayName','Developm
  E.SubElement(p,ns(k)).text=v
 d=E.SubElement(package,ns('Dependencies'))
 E.SubElement(d,ns('TargetDeviceFamily'),Name='Windows.Universal',MinVersion='10.0.19041.0',MaxVersionTested='10.0.26100.0')
-E.SubElement(d,ns('PackageDependency'),Name='Microsoft.VCLibs.140.00',Publisher='CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US',MinVersion='14.0.0.0')
+E.SubElement(d,ns('PackageDependency'),Name='Microsoft.VCLibs.140.00',Publisher='CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US',MinVersion='14.0.33519.0')
 E.SubElement(E.SubElement(package,ns('Resources')),ns('Resource'),Language='en-US')
 apps=E.SubElement(package,ns('Applications'))
 for i in range(5):

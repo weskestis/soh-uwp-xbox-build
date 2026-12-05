@@ -176,7 +176,10 @@ try {
             Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-2)} -ErrorAction SilentlyContinue | Where-Object {$_.Id -in 1000,1001,1002} | ForEach-Object { Write-Host $_.Message }
             throw "Missing online native room step $step"
         }
-        Write-Host "Live Archipelago room: $(Get-Content -Raw "$local/online-step-$step.json")"
+        $online=Get-Content -Raw "$local/online-step-$step.json" | ConvertFrom-Json
+        $frameworkPath=$online.runtime
+        if($frameworkPath -notlike '*Microsoft.VCLibs.140.00_14.0.33519.0_x64__8wekyb3d8bbwe\MSVCP140_APP.dll'){throw "Unexpected loaded framework: $frameworkPath"}
+        Write-Host "Live Archipelago room: $($online|ConvertTo-Json -Compress -Depth 4)"
         $hub=Get-Process -Id $hubPid -ErrorAction SilentlyContinue
         if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}
     }

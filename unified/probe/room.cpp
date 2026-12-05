@@ -1,3 +1,4 @@
+#include <windows.h>
 #include <winrt/Windows.Foundation.h>
 #include "Session.h"
 #include "TpSolo.h"
@@ -75,8 +76,11 @@ static void onlineRoom(int index, const std::filesystem::path& local, int step) 
     const auto finish = steady_clock::now() + milliseconds(900);
     while (steady_clock::now() < finish) tick();
     if (!session.ready() || matches() != (needItem ? 1 : 0)) throw std::runtime_error("Live room did not stay synchronized");
+    wchar_t runtimePath[32768]{};
+    if (!GetModuleFileNameW(GetModuleHandleW(L"MSVCP140_APP.dll"),runtimePath,ARRAYSIZE(runtimePath)))
+        throw std::runtime_error("Cannot identify loaded UWP C++ runtime");
     std::ofstream(local/("online-step-"+std::to_string(step)+".json"))
-      << Json{{"step",step},{"binding",session.binding()},{"check",location},
+      << Json{{"step",step},{"binding",session.binding()},{"check",location},{"runtime",winrt::to_string(runtimePath)},
               {"received",needItem ? remote : Json(nullptr)},{"ready",session.ready()}}.dump();
 }
 
