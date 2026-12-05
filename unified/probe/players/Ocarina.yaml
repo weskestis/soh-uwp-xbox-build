@@ -1,0 +1,6 @@
+name: Ocarina
+game: Ship of Harkinian
+description: Ocarina of Time for Zelda Multiworld
+Ship of Harkinian:
+  progression_balancing: 50
+  accessibility: minimal

@@ -35,8 +35,18 @@
                     activity="starting native storage mod import";
                     return window.ZeldaHdModImport.run(local,progress);
                 }).then(function(){
-                    report(!errors.length,"UI render, scan, tabs, game ZIP import and mod ZIP import complete");
-                }, function(error){report(false,"ZIP import: "+String(error.message||error));});
+                    activity="importing the server generation output";
+                    return window.ZeldaSoloImport.run(local,progress);
+                }).then(function(entry){
+                    if (entry.id!=="5588e1a18f565b16fba4e27ff0ae2399772a2252c01fc97199a53e982d87689c" ||
+                        entry.players.oot!=="Ocarina" || entry.players.mm!=="Mask")
+                        throw Error("The imported seed or slot mapping differs: "+JSON.stringify(entry));
+                    return window.ZeldaSoloImport.list(local).then(function(saved){
+                        if (!saved.some(function(s){return s.id===entry.id;})) throw Error("Imported room was not listed");
+                        activity=JSON.stringify(entry);
+                        report(!errors.length,"UI, scans and verified game/mod/Archipelago ZIP imports complete");
+                    });
+                }).catch(function(error){report(false,"ZIP import: "+String(error.message||error));});
             }
         } catch(e) {report(false,String(e.message||e));}
     },200);

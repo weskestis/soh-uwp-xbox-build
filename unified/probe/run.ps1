@@ -9,6 +9,9 @@ Copy-Item -Recurse "$source/../hub" "$layout/hub"
 Copy-Item "$source/observe.js" "$layout/hub"
 $ui=Get-Content -Raw -Encoding UTF8 "$layout/hub/index.html"
 $ui=$ui.Replace('<head>','<head><script src="observe.js"></script>')
+if($ui -notlike '*src="solo-import.js"*'){
+    $ui=$ui.Replace('</head>','<script defer src="solo-import.js"></script></head>')
+}
 [IO.File]::WriteAllText("$layout/hub/index.html",$ui,(New-Object Text.UTF8Encoding($false)))
 $catalog=@{schema=1;engines=@('fusion','twilight','wwhd','wwgc')|ForEach-Object{@{id=$_;scheme="wk-zelda-$_";version='1.0.0.0'}}}
 [IO.File]::WriteAllText("$layout/hub/engines.json",($catalog|ConvertTo-Json -Depth 4))
@@ -78,6 +81,9 @@ Write-Host 'PASS: three-game native solo delivery and duplicate suppression acro
 Write-Host 'PASS: all hidden native targets produced distinct markers and reported the expected DLL path.'
 
 Run python @("$source/fixtures.py",$local)
+$serverSource=Join-Path $env:GITHUB_WORKSPACE 'official-ap'
+Run python @("$source/generate-room.py",$serverSource,(Join-Path $env:GITHUB_WORKSPACE 'soh-ap'),$work)
+Copy-Item (Get-Content -Raw "$work/online-package.txt") "$local/Imports/Zelda-Seed.zip"
 $uiProcess=[StartProbe]::Run("$($registered.PackageFamilyName)!Ui")
 Write-Host "Production hub UI PID $uiProcess"
 $end=[datetime]::UtcNow.AddSeconds(70)
@@ -112,3 +118,20 @@ foreach($entry in $fixture){
     if((Get-FileHash "$local/$($entry.Name)").Hash.ToLower() -ne $entry.Value){throw 'Update lost Portal content'}
 }
 Write-Host 'PASS: in-place version update preserved family, room journal and both imported payloads.'
+# Renew the development key without changing the manifest publisher or any user data.
+$renewed=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
+if($renewed.Thumbprint -eq $sign.Thumbprint){throw 'Replacement signer unexpectedly has the old thumbprint'}
+Export-Certificate -Cert $renewed -FilePath "$work/replacement.cer" | Out-Null
+Import-Certificate -FilePath "$work/replacement.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+$document.Package.Identity.Version='1.0.2.0'
+$document.Save("$layout/AppxManifest.xml")
+Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/renewal.msix")
+Run "$sdk/signtool.exe" @('sign','/fd','SHA256','/sha1',$renewed.Thumbprint,"$work/renewal.msix")
+Add-AppxPackage -Path "$work/renewal.msix" -ForceApplicationShutdown
+$renewedPackage=Get-AppxPackage -Name WesKestis.MultiworldActivationProbe
+if($renewedPackage.Version -ne '1.0.2.0' -or $renewedPackage.PackageFamilyName -ne $registered.PackageFamilyName){throw 'Renewed signer did not retain the app identity'}
+if((Get-FileHash $journal.FullName).Hash -ne $beforeUpgrade){throw 'Renewed signer lost the room journal'}
+foreach($entry in $fixture){
+    if((Get-FileHash "$local/$($entry.Name)").Hash.ToLower() -ne $entry.Value){throw 'Renewed signer update lost Portal content'}
+}
+Write-Host 'PASS: update signed with a newly trusted development certificate with matching subject preserved identity, room and imports.'

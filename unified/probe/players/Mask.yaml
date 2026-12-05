@@ -1,0 +1,36 @@
+name: Mask
+game: "Majora's Mask Recompiled"
+description: "MMRecompRando v0.9.5a for the Zelda Multiworld Xbox native core"
+"Majora's Mask Recompiled":
+  progression_balancing: 50
+  accessibility: minimal
+  shopsanity: 0
+  intro_checks: false
+  death_link: false
+  exclude_locations:
+    - "Before Clock Town Chest"
+    - "Clock Town Trading Post Shop (Night) Item 1"
+    - "Clock Town Trading Post Shop (Night) Item 2"
+    - "Clock Town Trading Post Shop (Night) Item 3"
+    - "Clock Town Trading Post Shop (Night) Item 4"
+    - "Clock Town Trading Post Shop (Night) Item 5"
+    - "Clock Town Trading Post Shop (Night) Item 6"
+    - "Clock Town Trading Post Shop (Night) Item 7"
+    - "Clock Town Trading Post Shop (Night) Item 8"
+    - "Clock Town Bomb Shop Item 3 (Stop Thief)"
+    - "Clock Town Bomb Shop Powder Keg Goron"
+    - "Curiosity Shop Blue Rupee Trade"
+    - "Curiosity Shop Red Rupee Trade"
+    - "Curiosity Shop Purple Rupee Trade"
+    - "Curiosity Shop Gold Rupee Trade"
+    - "Southern Swamp Good Picture"
+    - "Southern Swamp Okay Picture"
+    - "Deku Palace Bean Seller"
+    - "Goron Village Shop (Spring) Item 1"
+    - "Goron Village Shop (Spring) Item 2"
+    - "Goron Village Shop (Spring) Item 3"
+    - "Zora Cape Pot Game"
+    - "Zora Hall Good Picture of Lulu"
+    - "Zora Hall Bad Picture of Lulu"
+    - "Graveyard Day 2 Dampe Bats"
+    - "Ikana Canyon Spirit House"
