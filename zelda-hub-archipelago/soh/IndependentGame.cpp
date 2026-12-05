@@ -2,7 +2,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <map>
 #include <stdexcept>
 #include <sstream>
 #include <fstream>
@@ -68,8 +67,11 @@ std::vector<fs::path> ZeldaProfile_ModFiles(const fs::path& shared, const fs::pa
         std::error_code ec;
         if (root.empty() || !fs::is_directory(root, ec)) continue;
         std::vector<fs::path> paths;
-        for (const auto& node : fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied)) {
+        fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+        while (!ec && it != end) {
+            const auto& node = *it;
             if (node.is_regular_file(ec) && allowed(node.path().extension().string())) paths.push_back(node.path());
+            it.increment(ec);
         }
         std::sort(paths.begin(), paths.end());
         found.insert(found.end(), paths.begin(), paths.end());

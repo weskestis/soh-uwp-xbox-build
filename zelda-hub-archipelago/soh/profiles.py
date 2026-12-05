@@ -146,3 +146,15 @@ extern "C" int SohAP_Prepare() {''')
 replace(select,'static int FileChoose_IsSaveCompatible(const SaveFileMetaInfo* restrict meta) {',
         '#include "soh/Network/ZeldaArchipelago/SohAP.h"\n\nstatic int FileChoose_IsSaveCompatible(const SaveFileMetaInfo* restrict meta) {\n    if (meta->valid && (meta->randoSave != ZeldaProfile_Randomizer() || !SohAP_SaveMatches(meta->apBinding))) return false;')
 replace(select,'void FileChoose_Main(GameState* thisx) {','void FileChoose_Main(GameState* thisx) {\n    SohAP_PollFileSelect();')
+# Validate the game's own version record as well as the filename. A mislabeled
+# archive must not silently start the other title or select its dungeon layout.
+replace(otr, '\n}\n\nOTRGlobals::~OTRGlobals() {', '''
+    if ((ZeldaProfile_Master() && (!hasMasterQuest || hasOriginal)) ||
+        (!ZeldaProfile_Master() && (!hasOriginal || hasMasterQuest))) {
+        throw Zelda3D::CoreBootError(ZeldaProfile_Master()
+            ? "oot-mq.o2r must contain a Master Quest game archive"
+            : "oot.o2r must contain an original Ocarina of Time game archive");
+    }
+}
+
+OTRGlobals::~OTRGlobals() {''')
