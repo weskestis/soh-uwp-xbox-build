@@ -77,5 +77,8 @@ change(hooks, 'void GameInteractor_ExecuteAfterSceneCommands(int16_t sceneNum) {
 change("CMakeLists.txt", "target_link_libraries(soh_core PRIVATE soh_settings)", """target_link_libraries(soh_core PRIVATE soh_settings)
 if (WIN32)
     target_link_libraries(soh_core PRIVATE windowsapp)
+    if (DEFINED ENV{ZELDA_AP_CPPWINRT})
+        target_include_directories(soh_lib BEFORE PRIVATE "$ENV{ZELDA_AP_CPPWINRT}")
+    endif()
     set_source_files_properties(soh/Network/ZeldaArchipelago/Session.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 endif()""")

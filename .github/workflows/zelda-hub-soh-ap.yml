@@ -54,6 +54,8 @@ jobs:
       - run: python3 tools/test_fusion_original_policy.py
 
   game-core:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -68,6 +70,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select C++20-compatible WinRT projections
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include'
+          $sdk = Get-ChildItem $kits -Directory |
+            Where-Object { $_.Name -match '^10\.0\.\d+\.\d+$' -and [version]$_.Name -ge [version]'10.0.22621.0' -and
+              (Test-Path (Join-Path $_.FullName 'cppwinrt/winrt/Windows.Networking.Sockets.h')) } |
+            Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'The C++20 client requires a modern C++/WinRT projection' }
+          $projection = (Join-Path $sdk.FullName 'cppwinrt') -replace '\\','/'
+          "ZELDA_AP_CPPWINRT=$projection" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "Using C++/WinRT projection $($sdk.Name)"
       - name: Apply pinned SoH Archipelago integration
         run: python zelda-hub-archipelago/soh/install.py .
       - name: Check out pinned Xbox dependencies
@@ -107,13 +120,39 @@ jobs:
       - name: Audit Store CRT and Mesa linkage
         run: ./tools/ci/fusion_mm_windows.ps1 Audit -Core ${{ matrix.core }}
       - name: Preserve experimental compiler output
+        id: upload_core
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: EXPERIMENTAL-fusion-${{ matrix.core }}-store-core-${{ github.sha }}
           path: scratch/fusion-${{ matrix.core }}-diagnostics/${{ matrix.core }}_core.dll
           if-no-files-found: error
           retention-days: 14
+      - name: Transfer the compiled game core if Actions artifact storage is full
+        if: steps.upload_core.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('node:fs')
+            const zlib = require('node:zlib')
+            const crypto = require('node:crypto')
+            const file = fs.readFileSync('scratch/fusion-soh-diagnostics/soh_core.dll')
+            const packed = zlib.gzipSync(file, {level: 9})
+            const digest = b => crypto.createHash('sha256').update(b).digest('hex')
+            const rd = {owner: context.repo.owner, repo: context.repo.repo}
+            const blob = await github.rest.git.createBlob({...rd, encoding:'base64', content:packed.toString('base64')})
+            const manifest = JSON.stringify({source:context.sha, dll_sha256:digest(file), dll_bytes:file.length,
+              gzip_sha256:digest(packed), gzip_bytes:packed.length})
+            const tree = await github.rest.git.createTree({...rd, tree:[
+              {path:'soh_core.dll.gz',type:'blob',mode:'100644',sha:blob.data.sha},
+              {path:'manifest.json',type:'blob',mode:'100644',content:manifest}]})
+            const commit = await github.rest.git.createCommit({...rd, parents:[], tree:tree.data.sha,
+              message:'Transfer the Xbox Archipelago SoH core for run '+context.runId})
+            const branch = 'transfer/zelda-soh-ap-'+context.runId+'-'+process.env.GITHUB_RUN_ATTEMPT
+            await github.rest.git.createRef({...rd, ref:'refs/heads/'+branch, sha:commit.data.sha})
+            core.info('Transfer branch '+branch+', commit '+commit.data.sha+', '+manifest)
       - name: Preserve native diagnostics
+        continue-on-error: true
         if: always()
         uses: actions/upload-artifact@v4
         with:
