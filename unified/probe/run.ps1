@@ -28,7 +28,7 @@ $vendor="$work/headers/nlohmann"
 New-Item -ItemType Directory -Force $vendor | Out-Null
 Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
 if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne 'e832d339d9e0c042e7dff807754769d778cf5d6ae9730ce21eed56de99cb5e86'){throw 'JSON header digest mismatch'}
-$compile=@('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers")
+$compile=@('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX','/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR',"/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers")
 Run 'cl' ($compile + @('/c',"$source/room.cpp","$ap/Session.cpp"))
 foreach ($id in 1,2,3){
   $folder="$layout/Native/probe$id"
@@ -46,6 +46,20 @@ if(-not (Get-AppxPackage Microsoft.VCLibs.140.00 | Where-Object Architecture -eq
   $vc=Get-ChildItem 'C:\Program Files (x86)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs' -Recurse -Filter 'Microsoft.VCLibs.x64.14.00.appx' | Where-Object FullName -like '*Retail*' | Select-Object -First 1
   if(-not $vc){throw 'x64 Store VC runtime unavailable'}
   Add-AppxPackage -Path $vc.FullName
+}
+$vclibDeps=@(Get-ChildItem 'C:\Program Files (x86)\Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs' -Recurse -Filter 'Microsoft.VCLibs.x64.14.00.appx' | Where-Object FullName -like '*Retail*')
+foreach($appx in $vclibDeps){
+    $digest=(Get-FileHash $appx.FullName).Hash.ToLower()
+    Write-Host "Installed SDK VCLibs framework: $digest $($appx.FullName)"
+    if($digest -eq '9c17b521f9d690a1f504da5108ed6eec5669eb3a8fd1331eef43e40d84e74283'){
+        if(-not (Get-AppxPackage Microsoft.VCLibs.140.00 | Where-Object { $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]'14.0.33519.0'})){
+            Add-AppxPackage $appx.FullName
+        }
+    }
+}
+Get-AppxPackage Microsoft.VCLibs.140.00 | Where-Object Architecture -eq X64 | ForEach-Object {
+    $version=(Get-Item "$($_.InstallLocation)/msvcp140_app.dll").VersionInfo.FileVersion
+    Write-Host "Probe framework $($_.PackageFullName), MSVCP140_APP $version"
 }
 Add-AppxPackage -Path "$work/probe.msix"
 $registered=Get-AppxPackage -Name WesKestis.MultiworldActivationProbe
