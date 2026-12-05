@@ -83,7 +83,11 @@ jobs:
       - name: Compile multiworld core
         run: ./tools/ci/fusion_mm_windows.ps1 Compile -Core mm
       - name: Audit native Store imports
-        run: ./tools/ci/fusion_mm_windows.ps1 Audit -Core mm
+        run: |
+          python ../unified/archipelago/native/StoreImportAudit.py tools
+          $env:ZELDA_CORE_AUDIT_PE = (Resolve-Path scratch/build-fusion-mm/mm/Release/mm_core.dll).Path
+          $env:ZELDA_CORE_AUDIT_WINDOWSAPP = "${env:ProgramFiles(x86)}/Windows Kits/10/Lib/10.0.19041.0/um/x64/WindowsApp.lib"
+          ./tools/ci/fusion_mm_windows.ps1 Audit -Core mm
       - name: Preserve audited engine in an isolated download branch
         env:
           GH_TOKEN: ${{ github.token }}
