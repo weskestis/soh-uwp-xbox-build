@@ -19,7 +19,9 @@ jobs:
           import os
           from pathlib import Path
           text=Path(os.environ['RUNNER_TEMP'],'mm-job.txt').read_text()
-          for line in text.splitlines():
-              if 'Error:' in line or 'Unsupported' in line or 'unexpected non' in line.lower() or 'core import' in line.lower() or 'desktop callback' in line.lower():
-                  if 'warning' not in line.lower(): print(line[:900])
+          lines=text.splitlines()
+          errors=[i for i,s in enumerate(lines) if '##[error]' in s]
+          for index in errors[-2:]:
+              for line in lines[max(0,index-35):index+1]: print(line[:500])
+          print("Lines:",len(lines), "errors:",len(errors))
           PY
