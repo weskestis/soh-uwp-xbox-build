@@ -20,11 +20,16 @@ $store=Join-Path $env:VCToolsInstallDir 'lib/x64/store'
 $inc=Join-Path $env:WindowsSdkDir "Include/$($env:WindowsSDKVersion.TrimEnd('\'))/cppwinrt"
 Set-Location $work
 function Run([string]$command,[string[]]$arguments) { & $command @arguments; if($LASTEXITCODE){throw "$command exited $LASTEXITCODE"} }
+$ap=Join-Path $source '../archipelago/native'
+$vendor="$work/headers/nlohmann"
+New-Item -ItemType Directory -Force $vendor | Out-Null
+Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
+if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne '32acaa6c1c85035d95a07653d589e1c1b296ea5b7a2f9b35220797891e4b7a85'){throw 'JSON header digest mismatch'}
 foreach ($id in 1,2){
   $folder="$layout/Native/probe$id"
   New-Item -ItemType Directory -Force $folder | Out-Null
   Run 'cl' @('/nologo','/GS-','/O1','/LD',"/DPROBE_ID=$id","$source/dll.cpp",'/link','/noentry','/nodefaultlib','/machine:x64','/appcontainer',"/out:$folder/slotprobe.dll","/implib:$work/probe$id.lib")
-  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP',"/DPROBE_ID=$id","/I$inc","$source/probe.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
+  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
 }
 Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/probe.msix")
 $sign=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
@@ -44,7 +49,12 @@ Write-Host "Package registered: $($registered.PackageFullName)"
 Add-Type -Path "$source/activate.cs"
 $local=Join-Path $env:LOCALAPPDATA "Packages/$($registered.PackageFamilyName)/LocalState"
 New-Item -ItemType Directory -Force $local | Out-Null
-foreach($id in 1,2){
+Run python @("$source/room-fixture.py","$source/../hub/campaigns",$local)
+$step=0
+foreach($id in 1,2,1,2){
+  $step++
+  [IO.File]::WriteAllText("$local/step.txt","$step")
+  if(Test-Path "$local/$id.txt"){Remove-Item "$local/$id.txt"}
   [IO.File]::WriteAllText("$local/request.txt","$id")
   $hubPid=[StartProbe]::Run("$($registered.PackageFamilyName)!Hub")
   Write-Host "Hub PID $hubPid, request $id"
@@ -52,11 +62,19 @@ foreach($id in 1,2){
   while(-not (Test-Path "$local/$id.txt") -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 500}
   Get-ChildItem $local -Filter '*.txt' | ForEach-Object { Write-Host "$($_.Name) => $(Get-Content -Raw $_.FullName)" }
   if(-not (Test-Path "$local/$id.txt")){throw "No native marker for $id"}
+  if(Test-Path "$local/room-failure.txt"){throw (Get-Content -Raw "$local/room-failure.txt")}
+  if(-not (Test-Path "$local/room-step-$step.json")){throw "Missing native room evidence for step $step"}
+  Write-Host "Native room step: $(Get-Content -Raw "$local/room-step-$step.json")"
   $lines=[IO.File]::ReadAllLines("$local/$id.txt")
   if($lines.Count -ne 3 -or $lines[0] -ne "$id" -or $lines[1] -notlike "*\Native\probe$id\slotprobe.dll" -or $lines[2] -ne "wk-native-probe-${id}:test"){throw "Wrong native marker or DLL path for $id"}
   $hub=Get-Process -Id $hubPid -ErrorAction SilentlyContinue
   if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}
 }
+$journal=Get-ChildItem "$local/Archipelago/solo/*.team0.progress.json"
+if(@($journal).Count -ne 1){throw 'Missing or ambiguous native journal'}
+$saved=Get-Content -Raw $journal.FullName | ConvertFrom-Json
+if($saved.checks.Count -ne 2){throw 'Native room recorded duplicate or missing checks'}
+Write-Host 'PASS: bidirectional native solo delivery and duplicate suppression across four independent process launches.'
 Write-Host 'PASS: both hidden native targets produced distinct markers and reported the expected DLL path.'
 
 Run python @("$source/fixtures.py",$local)
