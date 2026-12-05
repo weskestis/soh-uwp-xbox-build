@@ -8,7 +8,7 @@
     }
     fol.getFileAsync("request.txt").then(st.FileIO.readTextAsync.bind(st.FileIO)).then(function (text) {
         choice = text.trim();
-        if (choice !== "1" && choice !== "2") throw Error("Unexpected choice");
+        if (choice !== "1" && choice !== "2" && choice !== "3") throw Error("Unexpected choice");
         return log("hub-" + choice + ".txt", "JS hub activated for " + choice);
     }).then(function () {
         var options = new Windows.System.LauncherOptions();

@@ -157,7 +157,7 @@ struct Session::Impl {
     void reset() {
         socket.reset(); protocol.reconnect(); outgoing.clear(); checks.clear(); goalSent=false;
         next=Clock::now()+std::chrono::seconds(delay);
-        delay=std::min(30,delay*2);
+        delay=(std::min)(30,delay*2);
         note("Connection lost; reconnecting");
     }
     void tick() {

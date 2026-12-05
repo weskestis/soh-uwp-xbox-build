@@ -25,11 +25,11 @@ $vendor="$work/headers/nlohmann"
 New-Item -ItemType Directory -Force $vendor | Out-Null
 Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
 if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne 'e832d339d9e0c042e7dff807754769d778cf5d6ae9730ce21eed56de99cb5e86'){throw 'JSON header digest mismatch'}
-foreach ($id in 1,2){
+foreach ($id in 1,2,3){
   $folder="$layout/Native/probe$id"
   New-Item -ItemType Directory -Force $folder | Out-Null
   Run 'cl' @('/nologo','/GS-','/O1','/LD',"/DPROBE_ID=$id","$source/dll.cpp",'/link','/noentry','/nodefaultlib','/machine:x64','/appcontainer',"/out:$folder/slotprobe.dll","/implib:$work/probe$id.lib")
-  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
+  Run 'cl' @('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/DPROBE_ID=$id","/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers","$source/probe.cpp","$source/room.cpp","$ap/Session.cpp",'/link',"/libpath:$store","$work/probe$id.lib",'windowsapp.lib','/nodefaultlib:kernel32.lib','/subsystem:windows','/machine:x64','/appcontainer',"/out:$folder/probe$id.exe")
 }
 Run "$sdk/makeappx.exe" @('pack','/o','/d',$layout,'/p',"$work/probe.msix")
 $sign=New-SelfSignedCertificate -Type Custom -Subject 'CN=Zelda Activation Probe' -KeyUsage DigitalSignature -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3','2.5.29.19={text}') -CertStoreLocation Cert:\CurrentUser\My
@@ -51,7 +51,7 @@ $local=Join-Path $env:LOCALAPPDATA "Packages/$($registered.PackageFamilyName)/Lo
 New-Item -ItemType Directory -Force $local | Out-Null
 Run python @("$source/room-fixture.py","$source/../hub/campaigns",$local)
 $step=0
-foreach($id in 1,2,1,2){
+foreach($id in 1,2,3,1,2,3){
   $step++
   [IO.File]::WriteAllText("$local/step.txt","$step")
   if(Test-Path "$local/$id.txt"){Remove-Item "$local/$id.txt"}
@@ -73,9 +73,9 @@ foreach($id in 1,2,1,2){
 $journal=Get-ChildItem "$local/Archipelago/solo/*.team0.progress.json"
 if(@($journal).Count -ne 1){throw 'Missing or ambiguous native journal'}
 $saved=Get-Content -Raw $journal.FullName | ConvertFrom-Json
-if($saved.checks.Count -ne 2){throw 'Native room recorded duplicate or missing checks'}
-Write-Host 'PASS: bidirectional native solo delivery and duplicate suppression across four independent process launches.'
-Write-Host 'PASS: both hidden native targets produced distinct markers and reported the expected DLL path.'
+if($saved.checks.Count -ne 3){throw 'Native room recorded duplicate or missing checks'}
+Write-Host 'PASS: three-game native solo delivery and duplicate suppression across six independent process launches.'
+Write-Host 'PASS: all hidden native targets produced distinct markers and reported the expected DLL path.'
 
 Run python @("$source/fixtures.py",$local)
 $uiProcess=[StartProbe]::Run("$($registered.PackageFamilyName)!Ui")

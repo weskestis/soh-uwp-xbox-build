@@ -15,6 +15,7 @@ jobs:
             unified/probe
             unified/hub
             unified/archipelago/native
+            unified/archipelago/tp
             unified/tiles
       - uses: ilammy/msvc-dev-cmd@v1
         with: { arch: x64 }
