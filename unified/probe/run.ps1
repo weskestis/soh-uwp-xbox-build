@@ -3,8 +3,15 @@ Set-StrictMode -Version Latest
 $source=$PSScriptRoot
 $work=Join-Path $env:RUNNER_TEMP 'activation-probe'
 $layout=Join-Path $work 'image'
-New-Item -ItemType Directory -Force "$layout/hub",$work | Out-Null
-Copy-Item "$source/index.html","$source/probe.js" "$layout/hub"
+New-Item -ItemType Directory -Force "$layout/probe",$work | Out-Null
+Copy-Item "$source/index.html","$source/probe.js" "$layout/probe"
+Copy-Item -Recurse "$source/../hub" "$layout/hub"
+Copy-Item "$source/observe.js" "$layout/hub"
+$ui=Get-Content -Raw -Encoding UTF8 "$layout/hub/index.html"
+$ui=$ui.Replace('<head>','<head><script src="observe.js"></script>')
+[IO.File]::WriteAllText("$layout/hub/index.html",$ui,(New-Object Text.UTF8Encoding($false)))
+$catalog=@{schema=1;engines=@('fusion','twilight','wwhd','wwgc')|ForEach-Object{@{id=$_;scheme="wk-zelda-$_";version='1.0.0.0'}}}
+[IO.File]::WriteAllText("$layout/hub/engines.json",($catalog|ConvertTo-Json -Depth 4))
 Copy-Item "$source/../tiles/*.png" "$layout"
 python "$source/manifest.py" "$layout/AppxManifest.xml"
 if($LASTEXITCODE){throw 'manifest failed'}
@@ -51,3 +58,16 @@ foreach($id in 1,2){
   if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}
 }
 Write-Host 'PASS: both hidden native targets produced distinct markers and reported the expected DLL path.'
+
+$uiProcess=[StartProbe]::Run("$($registered.PackageFamilyName)!Ui")
+Write-Host "Production hub UI PID $uiProcess"
+$end=[datetime]::UtcNow.AddSeconds(32)
+while(-not (Test-Path "$local/ui-evidence.json") -and [datetime]::UtcNow -lt $end){Start-Sleep -Milliseconds 500}
+if(-not (Test-Path "$local/ui-evidence.json")){throw 'Windows web host produced no UI evidence'}
+$uiReport=Get-Content -Raw "$local/ui-evidence.json" | ConvertFrom-Json
+Write-Host "UI evidence: $($uiReport | ConvertTo-Json -Depth 5 -Compress)"
+if(-not $uiReport.success){throw "Production UI failed: $($uiReport.detail)"}
+foreach($dir in 'soh','2ship','Games','WWHD','Imports'){
+    if(-not (Test-Path "$local/$dir" -PathType Container)){throw "Portal folder $dir missing"}
+}
+Write-Host 'PASS: real hub UI performed storage setup, inventory, page switching and rescan under Windows WWAHost.'

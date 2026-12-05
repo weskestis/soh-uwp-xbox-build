@@ -13,6 +13,7 @@ jobs:
         with:
           sparse-checkout: |
             unified/probe
+            unified/hub
             unified/tiles
       - uses: ilammy/msvc-dev-cmd@v1
         with: { arch: x64 }
