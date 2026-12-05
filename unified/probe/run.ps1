@@ -59,9 +59,10 @@ foreach($id in 1,2){
 }
 Write-Host 'PASS: both hidden native targets produced distinct markers and reported the expected DLL path.'
 
+Run python @("$source/fixtures.py",$local)
 $uiProcess=[StartProbe]::Run("$($registered.PackageFamilyName)!Ui")
 Write-Host "Production hub UI PID $uiProcess"
-$end=[datetime]::UtcNow.AddSeconds(32)
+$end=[datetime]::UtcNow.AddSeconds(70)
 while(-not (Test-Path "$local/ui-evidence.json") -and [datetime]::UtcNow -lt $end){Start-Sleep -Milliseconds 500}
 if(-not (Test-Path "$local/ui-evidence.json")){throw 'Windows web host produced no UI evidence'}
 $uiReport=Get-Content -Raw "$local/ui-evidence.json" | ConvertFrom-Json
@@ -71,3 +72,10 @@ foreach($dir in 'soh','2ship','Games','WWHD','Imports'){
     if(-not (Test-Path "$local/$dir" -PathType Container)){throw "Portal folder $dir missing"}
 }
 Write-Host 'PASS: real hub UI performed storage setup, inventory, page switching and rescan under Windows WWAHost.'
+
+$fixture=(Get-Content -Raw "$local/fixture-sha.json" | ConvertFrom-Json).PSObject.Properties
+foreach($entry in $fixture){
+    $actual=(Get-FileHash -Algorithm SHA256 "$local/$($entry.Name)").Hash.ToLower()
+    if($actual -ne $entry.Value){throw "Fixture differs after import: $($entry.Name)"}
+    Write-Host "Imported file SHA-256 matched for $($entry.Name)"
+}
