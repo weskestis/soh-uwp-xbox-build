@@ -1,0 +1,61 @@
+name: Inspect Microsoft Store x64 C++ runtime
+on:
+  push:
+    branches: [codex/zelda-unified-mm-ap-20261205]
+    paths: [.github/workflows/zelda-vclibs-inspect.yml]
+permissions:
+  contents: read
+jobs:
+  framework:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - name: Locate and verify signed x64 UWP C++ frameworks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $roots=@(
+            "${env:ProgramFiles(x86)}/Microsoft SDKs",
+            "${env:ProgramFiles(x86)}/Windows Kits",
+            "$env:ProgramFiles/Microsoft Visual Studio",
+            "${env:ProgramFiles(x86)}/Microsoft Visual Studio"
+          ) | Where-Object {Test-Path $_}
+          $all=@($roots | ForEach-Object {Get-ChildItem -Path $_ -Filter '*VCLibs*.appx' -File -Recurse -ErrorAction SilentlyContinue})
+          $out=Join-Path $env:RUNNER_TEMP 'verified-framework'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $tool=Get-ChildItem "${env:ProgramFiles(x86)}/Windows Kits/10/bin/*/x64/signtool.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          $best=[version]'0.0'
+          foreach($package in $all){
+            $archive=[IO.Compression.ZipFile]::OpenRead($package.FullName)
+            try{
+              $reader=[IO.StreamReader]::new($archive.GetEntry('AppxManifest.xml').Open())
+              try{[xml]$xml=$reader.ReadToEnd()}finally{$reader.Dispose()}
+              $id=$xml.Package.Identity
+              if($id.Name -ne 'Microsoft.VCLibs.140.00' -or $id.ProcessorArchitecture -ne 'x64'){continue}
+              $entry=$archive.GetEntry('msvcp140_app.dll')
+              if(!$entry){continue}
+              $dll=Join-Path $env:RUNNER_TEMP 'examined-msvcp140_app.dll'
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,$dll,$true)
+              $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($dll)
+              $v=[version]::new($info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart,$info.FilePrivatePart)
+              Write-Output "Retail identity=$($id.Name) framework=$($id.Version) dll=$v file=$($package.FullName)"
+              if($v -lt [version]'14.40' -or $v -le $best){continue}
+              & $tool.FullName verify /pa $package.FullName
+              if($LASTEXITCODE){throw 'The candidate failed Microsoft signature verification'}
+              Copy-Item $package.FullName (Join-Path $out 'Microsoft.VCLibs.x64.14.00.appx') -Force
+              $best=$v
+            }finally{$archive.Dispose()}
+          }
+          Write-Output "Newest eligible framework DLL version=$best"
+          $roots | ForEach-Object {Get-ChildItem -Path $_ -Filter 'msvcp140_app.dll' -File -Recurse -ErrorAction SilentlyContinue} | ForEach-Object {
+            Write-Output "Installed VC DLL: $($_.VersionInfo.FileVersion) $($_.FullName)"
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-uwp-framework-${{ matrix.image }}
+          path: ${{ runner.temp }}/verified-framework/*.appx
+          if-no-files-found: ignore
