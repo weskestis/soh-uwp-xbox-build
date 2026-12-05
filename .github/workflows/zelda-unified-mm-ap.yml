@@ -52,6 +52,27 @@ jobs:
           key: fusion-store-vcpkg-${{ runner.os }}-9e593bb18ea69cc5095e012465dcd675a822ed0d-${{ hashFiles('fusion/cmake/vcpkg-uwp-ports/**') }}
           restore-keys: |
             fusion-store-vcpkg-${{ runner.os }}-9e593bb18ea69cc5095e012465dcd675a822ed0d-
+      - uses: actions/checkout@v4
+        with:
+          repository: nlohmann/json
+          ref: 9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03
+          path: json-headers
+          sparse-checkout: single_include/nlohmann
+          persist-credentials: false
+      - name: Compile native room transport with Store API partitions
+        run: |
+          $kits = "${env:ProgramFiles(x86)}/Windows Kits/10/Include"
+          $modern = Get-ChildItem $kits -Directory | Where-Object {
+            $_.Name -match '^10[.]0[.][0-9]+[.][0-9]+$' -and
+            [version]$_.Name -ge [version]'10.0.22621.0' -and
+            (Test-Path "$($_.FullName)/cppwinrt/winrt/base.h")
+          } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$modern) { throw 'A modern Windows C++/WinRT projection is missing' }
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath
+          Import-Module "$vs/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64 -winsdk=10.0.19041.0'
+          cl.exe /nologo /std:c++20 /EHsc /MD /c /DWINAPI_FAMILY=WINAPI_FAMILY_APP /DNOMINMAX /D_WIN32_WINNT=0x0A00 "/I$($modern.FullName)/cppwinrt" /I../json-headers/single_include "/Fo$env:RUNNER_TEMP/ap-probe.obj" ../unified/archipelago/native/Session.cpp
+          if ($LASTEXITCODE) { throw 'Store transport compile failed' }
       - name: Install reviewed native MM hooks
         run: python ../unified/archipelago/mm/install.py . ../mm-ap-upstream
       - name: Install native Store dependencies

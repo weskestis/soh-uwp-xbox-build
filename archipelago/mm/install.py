@@ -36,7 +36,28 @@ def install(fusion, upstream):
         out.write("""
 if(ZELDA3D_UWP_CORE)
     target_compile_definitions(mm_settings INTERFACE ENABLE_ARCHIPELAGO NOMINMAX)
-    target_include_directories(mm_lib PRIVATE "$(WindowsSdkDir)Include/$(WindowsTargetPlatformVersion)/cppwinrt")
+    # Keep the Store target and import libraries pinned to 19041. Its bundled
+    # projection predates standard C++20 coroutines, so use newer headers only.
+    file(GLOB sdk_projections LIST_DIRECTORIES true
+        "C:/Program Files (x86)/Windows Kits/10/Include/10.0.*/cppwinrt")
+    list(SORT sdk_projections COMPARE NATURAL ORDER DESCENDING)
+    set(ap_projection "")
+    foreach(candidate IN LISTS sdk_projections)
+        get_filename_component(sdk_dir "${candidate}" DIRECTORY)
+        get_filename_component(sdk_version "${sdk_dir}" NAME)
+        if(sdk_version VERSION_GREATER_EQUAL "10.0.22621.0" AND
+           EXISTS "${candidate}/winrt/base.h")
+            set(ap_projection "${candidate}")
+            break()
+        endif()
+    endforeach()
+    if(NOT ap_projection)
+        message(FATAL_ERROR "Install Windows SDK 22621+ C++/WinRT headers alongside SDK 19041")
+    endif()
+    message(STATUS "Archipelago C++/WinRT headers: ${ap_projection}")
+    target_include_directories(mm_lib BEFORE PRIVATE "${ap_projection}")
+    set_property(SOURCE "2s2h/Network/Archipelago/Session.cpp" APPEND PROPERTY COMPILE_OPTIONS /std:c++20)
+
     set_source_files_properties("2s2h/Network/Archipelago/Session.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     target_link_libraries(mm_core PRIVATE WindowsApp.lib)
 endif()

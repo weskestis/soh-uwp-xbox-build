@@ -1,3 +1,5 @@
+// Newer C++/WinRT projections detect standard coroutines via the library feature macro.
+#include <coroutine>
 #include "Session.h"
 #include "Protocol.h"
 #include "SoloRoom.h"
