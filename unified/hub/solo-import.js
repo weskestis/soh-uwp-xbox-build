@@ -177,11 +177,19 @@
         var alg=core.HashAlgorithmProvider.openAlgorithm(core.HashAlgorithmNames.sha256);
         return crypt.CryptographicBuffer.encodeToHexString(alg.hashData(textBuffer(text))).toLowerCase();
     }
+    function supportedVersion(v) {
+        return Array.isArray(v) && v.length===3 && v.every(function (part) {return integer(part) && part>=0;}) &&
+            v[0]===0 && (v[1]<6 || (v[1]===6 && v[2]<=7));
+    }
     function build(room,reference) {
         var slots=room.slot_info, seed=room.seed_name;
         need(stable(room.version)==="[0,6,7]" && room.race_mode===0,"Use a non-race Archipelago 0.6.7 room.");
         need(name(seed) && dict(slots) && (Object.keys(slots).length===2 || Object.keys(slots).length===3),
             "Use Ocarina of Time and Majora’s Mask slots, optionally with Twilight Princess.");
+        var minimum=room.minimum_versions;
+        need(stable(room.tags)==='["AP"]' && dict(minimum) && supportedVersion(minimum.server) &&
+            sameKeys(slots,minimum.clients) && Object.keys(slots).every(function (s) {return supportedVersion(minimum.clients[s]);}),
+            "This room requires another server, client version or game mode.");
         var keys=Object.keys(slots), logins=Object.create(null), players=Object.create(null);
         var byGame=Object.create(null), itemNames=Object.create(null), plan={format:1,seed:seed,slots:Object.create(null)};
         Object.keys(reference.slots).forEach(function (s) {var v=reference.slots[s];byGame[v.game]=v;});
@@ -312,7 +320,7 @@
                             }).then(null,function () { /* A removed or unreadable entry does not hide other rooms. */ });
                         });
                     }(files.getAt(i)));}
-                    return chain.then(function () {return count===32 && offset<1024?page(offset+count):entries;});
+                    return chain.then(function () {return count===32?page(offset+count):entries;});
                 });
             }
             return page(0);

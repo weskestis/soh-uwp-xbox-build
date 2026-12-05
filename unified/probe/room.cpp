@@ -1,6 +1,9 @@
 #include <winrt/Windows.Foundation.h>
 #include "Session.h"
 #include "TpSolo.h"
+#include <chrono>
+#include <thread>
+#include <winrt/Windows.UI.Core.h>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -43,12 +46,51 @@ static void twilightRoom(const Json& me, const std::filesystem::path& local, int
               {"binding",url},{"received",deliveries[initial]},{"ready",connected}}.dump();
 }
 
+// Run the shipped transport against an unmodified Archipelago MultiServer on the CI host.
+static void onlineRoom(int index, const std::filesystem::path& local, int step) {
+    using namespace std::chrono;
+    const auto expected = readJson(local / "online-room.json").at(std::to_string(index));
+    const bool needItem = step > 1;
+    const auto& remote = expected.at("expect");
+    const auto location = expected.at("submit").get<int64_t>();
+    zelda::ap::Session session(expected.at("game").get<std::string>(), 7);
+    auto dispatcher = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread().Dispatcher();
+    auto tick = [&] {
+        dispatcher.ProcessEvents(winrt::Windows::UI::Core::CoreProcessEventsOption::ProcessAllIfPresent);
+        session.poll();
+        std::this_thread::sleep_for(milliseconds(20));
+    };
+    auto matches = [&] {
+        size_t count = 0;
+        for (size_t pos = 0; const auto* item = session.item(pos); ++pos) {
+            if (*item == remote) ++count;
+        }
+        return count;
+    };
+    const auto deadline = steady_clock::now() + seconds(28);
+    while ((!session.ready() || (needItem && matches() == 0)) && steady_clock::now() < deadline) tick();
+    if (!session.ready() || session.status() != "Connected" || matches() != (needItem ? 1 : 0)) {
+        throw std::runtime_error("Online room or received item failed: " + session.status());
+    }
+    if (!session.locations().count(location)) throw std::runtime_error("Live room has no expected location");
+    session.check(location);
+    session.check(location);
+    const auto finish = steady_clock::now() + milliseconds(900);
+    while (steady_clock::now() < finish) tick();
+    if (!session.ready() || matches() != (needItem ? 1 : 0)) throw std::runtime_error("Live room did not stay synchronized");
+    std::ofstream(local/("online-step-"+std::to_string(step)+".json"))
+      << Json{{"step",step},{"binding",session.binding()},{"check",location},
+              {"received",needItem ? remote : Json(nullptr)},{"ready",session.ready()}}.dump();
+}
+
 // Each invocation runs in a fresh native AppContainer process. Checks and items
 // flow exclusively through the production Session; the fixture describes only expectations.
 void roomProof(int index, const std::filesystem::path& local) {
-    const Json expected = readJson(local / "room-expected.json");
+    
     std::ifstream order(local / "step.txt");
     int step=0; order >> step;
+    if (std::filesystem::exists(local / "online-room.json")) { onlineRoom(index,local,step); return; }
+    const auto expected = readJson(local / "room-expected.json");
     if (step<1 || step>6) throw std::runtime_error("Unknown room probe step");
     const auto& me=expected.at(std::to_string(index));
     if (index==3) {twilightRoom(me,local,step); return;}

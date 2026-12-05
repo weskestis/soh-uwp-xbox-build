@@ -26,4 +26,7 @@ for i in range(5):
  if i in (1,2,3):
   ext=E.SubElement(E.SubElement(app,ns('Extensions')),f'{{{U}}}Extension',Category='windows.protocol')
   E.SubElement(ext,f'{{{U}}}Protocol',Name=f'wk-native-probe-{i}')
+capabilities=E.SubElement(package,ns('Capabilities'))
+for name in ('internetClient','privateNetworkClientServer'):
+ E.SubElement(capabilities,ns('Capability'),Name=name)
 Path(sys.argv[1]).write_bytes(E.tostring(package,encoding='utf-8',xml_declaration=True))

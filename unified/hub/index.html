@@ -2,8 +2,8 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zelda Multiworld</title><link rel="stylesheet" href="style.css">
 <script defer src="ap.js"></script><script defer src="engine-paths.js"></script>
-<script defer src="inflate.js"></script><script defer src="wwhd-import.js"></script><script defer src="mod-import.js"></script>
-<script defer src="catalog.js"></script><script defer src="platform.js"></script><script defer src="app.js"></script>
+<script defer src="inflate.js"></script><script defer src="wwhd-import.js"></script><script defer src="ww-split.js"></script><script defer src="wwgc-import.js"></script><script defer src="fusion-import.js"></script><script defer src="mod-import.js"></script>
+<script defer src="solo-import.js"></script><script defer src="catalog.js"></script><script defer src="platform.js"></script><script defer src="app.js"></script>
 </head><body>
 <header><div class="brand"><span class="mark" aria-hidden="true">◇</span> ZELDA MULTIWORLD</div>
 <nav aria-label="Main"><button id="games-tab" aria-current="page">Games</button><button id="imports-tab">Portal uploads</button><button id="ap-tab">Archipelago</button></nav></header>
@@ -18,26 +18,32 @@
 <p>On your phone, open Xbox Device Portal → File explorer → LocalAppData → <span id="family">Zelda Multiworld</span> → LocalState. Choose a game to see its upload paths.</p>
 <div class="split"><div id="import-list" class="game-list" aria-label="Upload paths by game"></div>
 <div class="detail"><h2 id="import-title"></h2><div id="paths"></div>
-<div id="wwhd-zip" hidden><p>For one upload, place a ZIP containing the code, content and meta folders at <code>Imports/WindWakerHD.zip</code>.</p><button id="extract-wwhd">Import game ZIP</button><p class="note" id="zip-status" role="status"></p>
-<p>For a compatible mod or texture pack, upload its manifest-based ZIP as <code>Imports/WindWakerHD-Mod.zip</code>.</p><button id="extract-wwhd-mod">Import mod ZIP</button><p id="wwhd-mod-status" class="note" role="status"></p></div></div></div></section>
+<div id="fusion-zip" hidden><p>For one upload, place the saved <code>Fusion-Game-Archives.zip</code> in <code>Imports</code>. The hub puts each game in its own folder.</p><button id="extract-fusion">Import game archives</button><p class="note" id="fusion-import-status" role="status"></p></div>
+<div id="wwgc-zip" hidden><p>To add a GameCube texture pack, upload <code>Imports/WindWaker-Textures.zip</code> in Device Portal, then enable HD textures in the game’s Graphics menu.</p><button id="extract-wwgc-textures">Import texture pack</button><p id="wwgc-texture-status" class="note" role="status"></p></div>
+<div id="wwhd-zip" hidden><p>For one upload, place a ZIP containing the code, content and meta folders at <code>Imports/WindWakerHD.zip</code>. Your original 0.2.2.2 HD package also works when renamed to WindWakerHD.zip. For the saved 0.2.2.0 package, place all four original <code>Wind_Waker_HD_Series_X_0.2.2.0</code> parts (<code>.z01</code>, <code>.z02</code>, <code>.z03</code> and <code>.zip</code>) in <code>Imports</code> and use the same button. If WindWakerHD.zip is present, the hub imports it first.</p><button id="extract-wwhd">Import game ZIP</button><p class="note" id="zip-status" role="status"></p>
+<div id="wwhd-runtime" hidden><p>For the HD randomizer, upload <code>Imports/WindWakerHD-Runtime.zip</code> and import its support files once.</p><button id="extract-wwhd-runtime">Import randomizer support</button><p id="wwhd-runtime-status" class="note" role="status"></p></div>
+<p>For an HD mod with manifest.json or a Cemu graphics pack with rules.txt, upload its ZIP as <code>Imports/WindWakerHD-Mod.zip</code>.</p><button id="extract-wwhd-mod">Import mod ZIP</button><p id="wwhd-mod-status" class="note" role="status"></p></div></div></div></section>
 <section id="archipelago" hidden><h1>Archipelago</h1>
-<div id="solo-campaign" class="solo-section" hidden><h2>Hyrule &amp; Termina</h2>
-<p>One offline campaign across Ocarina of Time and Majora’s Mask. Items found in either game can go to the other. Save before switching worlds.</p>
-<button id="solo-oot" class="primary" disabled>Play Hyrule</button><button id="solo-mm" disabled>Play Termina</button>
+<div id="solo-campaign" class="solo-section" hidden><h2>Solo multiworld</h2>
+<div id="solo-picker" hidden><button id="solo-two" data-campaign="pair" aria-pressed="true">Bundled Ocarina + Majora</button><button id="solo-three" data-campaign="twilight" aria-pressed="false">Bundled Ocarina + Majora + Twilight</button><span id="solo-imported"></span></div>
+<p id="solo-description">Reading campaigns…</p>
+<button id="solo-oot" class="primary" disabled>Play Hyrule</button><button id="solo-mm" disabled>Play Termina</button><button id="solo-tp" hidden disabled>Play Twilight</button>
 <p id="solo-note" class="note" aria-live="polite"></p>
-<button id="solo-help" type="button" aria-expanded="false" aria-controls="solo-help-text">Starting your two save files</button><p id="solo-help-text" hidden>In Ocarina of Time, choose Generate, then Start on a new Randomizer file. In Majora’s Mask, leave Enable Rando off and create a new file. On later visits, load the same campaign files.</p></div>
+<button id="solo-help" type="button" aria-expanded="false" aria-controls="solo-help-text">Starting your campaign saves</button><p id="solo-help-text" hidden>In Ocarina of Time, choose Generate, then Start on a new Randomizer file. In Majora’s Mask, leave Enable Rando off and create a new file. On later visits, load the same campaign files. <span id="solo-tp-help" hidden>In Twilight Princess, use the arrows beside Play to select Archipelago. Create a new save and select Connect and start. If the mode is missing, quit Dusklight and reopen it here.</span> Keep a separate save file in each game for each campaign.</p>
+<p>For a generated local campaign, upload its Archipelago output ZIP to <code>LocalState/Imports/Zelda-Seed.zip</code> using Device Portal.</p><button id="solo-import">Import generated seed</button><p id="solo-import-status" class="note" role="status"></p></div>
 <h2>Online room</h2>
 <p>Connect to an existing room to inspect a slot’s seed and item history. In-game item delivery requires a compatible game adapter and matching randomized game data.</p>
 <div class="split"><form id="room-form" class="room-form">
 <label>Room address<input id="server" type="text" placeholder="wss://server.example:38281" autocomplete="off" spellcheck="false" required></label>
 <label>Archipelago game name<input id="world" type="text" placeholder="Ship of Harkinian" list="known-worlds" required></label>
 <datalist id="known-worlds"><option value="Ship of Harkinian"></option><option value="Majora's Mask Recompiled"></option><option value="Twilight Princess (Dusklight)"></option><option value="The Wind Waker"></option></datalist>
+<datalist id="room-games"><option value="Ship of Harkinian"></option><option value="Majora's Mask Recompiled"></option><option value="Twilight Princess (Dusklight)"></option></datalist>
 <label>Slot login<input id="slot" type="text" autocomplete="off" required></label>
 <label>Room password <small>(optional)</small><input id="password" type="password" autocomplete="off"></label>
 <label>Expected seed <small>(optional)</small><input id="seed" type="text" autocomplete="off"></label>
 <button class="primary" id="connect" type="submit">Connect</button><button id="disconnect" type="button" disabled>Disconnect</button></form>
 <div class="detail"><h2>Session</h2><p class="note" id="room-status" aria-live="polite">Disconnected</p><dl id="room-details"></dl>
-<div id="twilight-ap" hidden><p>In Dusklight, choose Archipelago mode for a new save and enter the server, slot and password in its connection window.</p><button id="open-twilight-ap" disabled>Open Dusklight</button></div>
+<div id="twilight-ap" hidden><p>Open Dusklight here to enable its Archipelago mod. Use the arrows beside Play to select Archipelago. Create a save and enter your server, slot and password. If the mode is missing, quit Dusklight and reopen it here.</p><button id="open-twilight-ap" disabled>Open Dusklight</button></div>
 <div id="native-ap" hidden><p id="native-title"></p>
 <label class="check"><input type="checkbox" id="save-secret"> Save room password on this console</label>
 <button id="save-native">Save connection for gameplay</button><button id="disable-native">Disable saved connection</button>

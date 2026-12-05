@@ -2,7 +2,8 @@
 (function (root) {
     "use strict";
 
-    function updateDiscPreference(text, path, isNewFile) {
+    var archipelagoEnabled="mod.com_noahsmaximum_dusklight__archipelago.enabled";
+    function updateDiscPreference(text, path, isNewFile, enableArchipelago) {
         if (isNewFile && text.length === 0) {
             text = "{}";
         }
@@ -10,14 +11,15 @@
         if (!settings || Array.isArray(settings) || typeof settings !== "object") {
             throw new Error("Dusklight config.json must contain a JSON object.");
         }
-        if (settings["backend.isoPath"] === path) {
+        if (settings["backend.isoPath"] === path && (!enableArchipelago || settings[archipelagoEnabled] === true)) {
             return null;
         }
         settings["backend.isoPath"] = path;
+        if (enableArchipelago) { settings[archipelagoEnabled] = true; }
         return JSON.stringify(settings, null, 2) + "\n";
     }
 
-    function setDiscPreference(file, discPath, isNewFile) {
+    function setDiscPreference(file, discPath, isNewFile, enableArchipelago) {
         var streams = Windows.Storage.Streams;
         return file.openTransactedWriteAsync().then(function (transaction) {
             var stream = transaction.stream;
@@ -34,7 +36,7 @@
                 if (bytes !== stream.size) {
                     throw new Error("Dusklight config.json could not be read completely.");
                 }
-                var updated = updateDiscPreference(reader.readString(bytes), discPath, isNewFile);
+                var updated = updateDiscPreference(reader.readString(bytes), discPath, isNewFile, enableArchipelago);
                 reader.close();
                 reader = null;
                 if (updated === null) { return; }
@@ -52,11 +54,11 @@
         });
     }
 
-    function readPreferences(folder, discPath) {
+    function readPreferences(folder, discPath, enableArchipelago) {
         return folder.tryGetItemAsync("config.json").then(function (existing) {
             if (existing) {
                 return folder.getFileAsync("config.json").then(function (file) {
-                    return setDiscPreference(file, discPath, false);
+                    return setDiscPreference(file, discPath, false, enableArchipelago);
                 });
             }
             var storage = Windows.Storage;
@@ -64,7 +66,7 @@
                 .then(function (temporary) {
                     // Publish a completely written file. If the engine created its
                     // own preferences meanwhile, reopening it preserves its other keys.
-                    return storage.FileIO.writeTextAsync(temporary, updateDiscPreference("", discPath, true))
+                    return storage.FileIO.writeTextAsync(temporary, updateDiscPreference("", discPath, true, enableArchipelago))
                         .then(function () {
                             return temporary.renameAsync("config.json", storage.NameCollisionOption.failIfExists);
                         }).then(null, function (error) {
@@ -74,7 +76,7 @@
                                 }).then(function (winner) {
                                     if (!winner) { throw error; }
                                     return folder.getFileAsync("config.json").then(function (file) {
-                                        return setDiscPreference(file, discPath, false);
+                                        return setDiscPreference(file, discPath, false, enableArchipelago);
                                     });
                                 });
                         });
@@ -97,7 +99,7 @@
         });
     }
 
-    function prepareTwilight(local) {
+    function prepareTwilight(local, enableArchipelago) {
         var collision = Windows.Storage.CreationCollisionOption.openIfExists;
         // Resolve the real Xbox absolute path each time, including after a move.
         return local.getFileAsync("Games\\TwilightPrincess\\GZ2E01.iso").then(function (disc) {
@@ -106,7 +108,7 @@
             }).then(function (standard) {
                 return findPreferences(standard);
             }).then(function (folder) {
-                return readPreferences(folder, disc.path);
+                return readPreferences(folder, disc.path, enableArchipelago);
             });
         });
     }

@@ -135,3 +135,32 @@ foreach($entry in $fixture){
     if((Get-FileHash "$local/$($entry.Name)").Hash.ToLower() -ne $entry.Value){throw 'Renewed signer update lost Portal content'}
 }
 Write-Host 'PASS: update signed with a newly trusted development certificate with matching subject preserved identity, room and imports.'
+# Run the actual WinRT MessageWebSocket backend against the stock AP 0.6.7 server.
+$env:SKIP_REQUIREMENTS_UPDATE='1'
+$env:PYTHONUTF8='1'
+Run python @("$source/online-fixture.py",$serverSource,$work,$local)
+Run 'CheckNetIsolation' @('LoopbackExempt','-a',"-n=$($registered.PackageFamilyName)")
+$server=Start-Process -FilePath (Get-Command python).Source -WorkingDirectory $serverSource -PassThru -NoNewWindow -ArgumentList @('-u','MultiServer.py',"$work/room.archipelago",'--host','127.0.0.1','--port','49873','--disable_save') -RedirectStandardOutput "$work/server.log" -RedirectStandardError "$work/server-errors.log"
+try {
+    $deadline=[datetime]::UtcNow.AddSeconds(15)
+    while(-not (Select-String -Quiet -Path "$work/server.log","$work/server-errors.log" -Pattern 'Hosting game at') -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 200}
+    $step=0
+    foreach($id in 1,2,1,2){
+        $step++
+        [IO.File]::WriteAllText("$local/step.txt","$step")
+        [IO.File]::WriteAllText("$local/request.txt","$id")
+        Remove-Item -Force -ErrorAction SilentlyContinue "$local/$id.txt"
+        $hubPid=[StartProbe]::Run("$($registered.PackageFamilyName)!Hub")
+        $deadline=[datetime]::UtcNow.AddSeconds(40)
+        while(-not (Test-Path "$local/$id.txt") -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 300}
+        if(Test-Path "$local/room-failure.txt"){throw (Get-Content -Raw "$local/room-failure.txt")}
+        if(-not (Test-Path "$local/online-step-$step.json")){throw "Missing online native room step $step"}
+        Write-Host "Live Archipelago room: $(Get-Content -Raw "$local/online-step-$step.json")"
+        $hub=Get-Process -Id $hubPid -ErrorAction SilentlyContinue
+        if($hub -and $hub.ProcessName -eq 'WWAHost'){Stop-Process -Id $hubPid -Force; $hub.WaitForExit()}
+    }
+    Write-Host 'PASS: native MessageWebSocket transports delivered both generated AP items through stock MultiServer 0.6.7 across four cold game launches.'
+} finally {
+    Get-Content "$work/server.log","$work/server-errors.log"
+    if(-not $server.HasExited){Stop-Process -Id $server.Id -Force}
+}

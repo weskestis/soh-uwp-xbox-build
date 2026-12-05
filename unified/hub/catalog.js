@@ -12,9 +12,10 @@
         {id:"combo",engine:"fusion",title:"Ocarina + Majora Fusion",edition:"Fusion",description:"Open the native Fusion menu to choose a pairing and manage your shared-gear story.",selection:null,paths:[oot,mq,mm,sohMods,mmMods]},
         {id:"tp",engine:"twilight",title:"Twilight Princess",edition:"Dusklight · GameCube",description:"Launch Dusklight with the USA GameCube disc image and its randomizer.",paths:[
             file("Games/TwilightPrincess/GZ2E01.iso","USA GameCube disc image","GZ2E01"),
-            folder("TwilitRealm/Dusklight/mods","Dusklight data mods (keep each .dusk filename)"),
-            folder("TwilitRealm/Dusklight/texture_replacements","Dusklight replacement textures")]},
-        {id:"ww",engine:"wwgc",title:"The Wind Waker",edition:"GameCube · Preview",description:"Launch the GameCube preview with the uncompressed USA revision 0 disc image.",paths:[file("Games/WindWaker/GZLE01.iso","USA revision 0 GameCube disc image","GZLE01")]},
+            folder("TwilitRealm/Dusklight/mods","Upload individual .dusk files or complete mod folders containing mod.json"),
+            folder("TwilitRealm/Dusklight/texture_replacements","Dusklight texture pack ZIPs or loose replacements")]},
+        {id:"ww",engine:"wwgc",title:"The Wind Waker",edition:"GameCube · Preview",description:"Launch the GameCube preview with the uncompressed USA revision 0 disc image.",paths:[file("Games/WindWaker/GZLE01.iso","USA revision 0 GameCube disc image","GZLE01"),
+            folder("WindWaker/user/hd_textures","Dolphin-format DDS/PNG textures or converted index.bin + data bins. Enable HD textures in the game’s Graphics menu.")]},
         {id:"wwhd",engine:"wwhd",title:"The Wind Waker HD",edition:"Wii U",description:"Use the extracted USA version 0 game, or open the native menu to select a prepared game or your own WUD/WUX disc image.",paths:[
             file("WWHD/Games/code/cking.rpx","Game executable"),folder("WWHD/Games/content","Extracted content tree",true),file("WWHD/Games/meta/meta.xml","Extracted meta folder, including meta.xml"),folder("WWHD/ModManager/Mods","HD mod or graphics pack, one manifest.json package per subfolder")]}
     ];

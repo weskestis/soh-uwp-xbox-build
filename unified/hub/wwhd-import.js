@@ -145,28 +145,28 @@
             }).then(function (v) {r.close();return v;},function (e) {r.close();throw e;});
         }};
     }
-    function emptyTree(folder) {
+    function emptyTree(folder, label) {
         return Promise.resolve(folder.getItemsAsync()).then(function (items) {
             var chain=Promise.resolve();
             for (var i=0;i<items.size;i++) { (function (item) {
                 chain=chain.then(function () {
-                    need(item.isOfType(Windows.Storage.StorageItemTypes.folder), "Games already contains files. Use the existing game or move it in Device Portal before importing.");
-                    return emptyTree(item);
+                    need(item.isOfType(Windows.Storage.StorageItemTypes.folder), label + " already contains files. Move the existing folder in Device Portal before importing here.");
+                    return emptyTree(item, label);
                 });
             }(items.getAt(i))); }
             return chain;
         });
     }
-    function publish(stage, parent) {
+    function publish(stage, parent, label) {
         var collision=Windows.Storage.NameCollisionOption.failIfExists;
-        return Promise.resolve(parent.tryGetItemAsync("Games")).then(function (old) {
-            if (!old) {return stage.renameAsync("Games",collision);}
-            return emptyTree(old).then(function () {
-                return old.renameAsync("Games-empty-"+Date.now(),collision);
+        return Promise.resolve(parent.tryGetItemAsync(label)).then(function (old) {
+            if (!old) {return stage.renameAsync(label,collision);}
+            return emptyTree(old,label).then(function () {
+                return old.renameAsync(label+"-empty-"+Date.now(),collision);
             }).then(function () {
-                return emptyTree(old).then(function () {return stage.renameAsync("Games",collision);})
+                return emptyTree(old,label).then(function () {return stage.renameAsync(label,collision);})
                     .then(null,function (e) {
-                        return Promise.resolve(old.renameAsync("Games",collision)).then(function () {throw e;});
+                        return Promise.resolve(old.renameAsync(label,collision)).then(function () {throw e;});
                     });
             }); // The prior skeleton stays at its new name, including any concurrent Portal upload.
         });
@@ -193,13 +193,13 @@
         });
     }
     var running=false;
-    function run(local, progress) {
+    function importTree(local, progress, spec) {
         if (running) { return Promise.reject(Error("An import is already running.")); }
         running=true;
         var st=Windows.Storage, stream,stage,ww, marker, input, display, displayActive=false;
         var folders=Object.create(null);
         var store=st.ApplicationData.current.localSettings.values;
-        var stageKey="ZeldaWwhdImportStage";
+        var stageKey=spec.stageKey, label=spec.target;
         function folder(path) {
             if (!path) {return Promise.resolve(stage);}
             if (!folders[path]) {
@@ -213,13 +213,26 @@
         function cleanup() {if (displayActive) {display.requestRelease();} if (stream) {stream.close();} running=false;}
         return Promise.resolve().then(function () {
             display=new Windows.System.Display.DisplayRequest(); display.requestActive(); displayActive=true;
-            return local.getFileAsync("Imports\\WindWakerHD.zip");
-        }).then(function (f) {return f.openReadAsync();}).then(function (s) {
-            stream=s; input=readHandle(s); return directory(input);
+            return Promise.resolve(local.getFolderAsync("Imports")).then(function (dir) {
+                return dir.tryGetItemAsync(spec.file);
+            }).then(function (file) {
+                if (!file && spec.fallback) {return spec.fallback(local,progress);}
+                need(file && file.isOfType(st.StorageItemTypes.file),"Upload Imports/"+spec.file+" through Device Portal first.");
+                return Promise.resolve(file.openReadAsync()).then(function (opened) {
+                    var handle=readHandle(opened);
+                    handle.close=function () {opened.close();};
+                    return handle;
+                });
+            });
+        }).then(function (source) {
+            stream=source; input=source; return directory(input,spec.select);
         }).then(function (info) {
-            return Promise.resolve(local.createFolderAsync("WWHD",st.CreationCollisionOption.openIfExists)).then(function (parent) {
-                ww=parent;return ww.tryGetItemAsync("Games");
-            }).then(function (old) {if(old){return emptyTree(old);}}).then(function () {
+            var checked=spec.validate ? spec.validate(input,info) : Promise.resolve();
+            return spec.parents.reduce(function (chain,name) {
+                return chain.then(function (dir) {return dir.createFolderAsync(name,st.CreationCollisionOption.openIfExists);});
+            },Promise.resolve(checked).then(function () {return local;})).then(function (parent) {
+                ww=parent;return ww.tryGetItemAsync(label);
+            }).then(function (old) {if(old){return emptyTree(old,label);}}).then(function () {
                 var previous=store.hasKey(stageKey) ? store.lookup(stageKey) : null;
                 if (typeof previous === "string" && /^HD-import-[0-9]+-[0-9]+$/.test(previous)) {
                     return Promise.resolve(ww.tryGetItemAsync(previous)).then(function (stale) {if (stale) {return stale.deleteAsync();}});
@@ -239,13 +252,17 @@
                     return writeTreeEntry(st,input,folder,entry,info.boundary).then(next);
                 }
                 return next();
-            }).then(function () {return publish(stage,ww);}).then(function () {stage=null;store.remove(stageKey);});
+            }).then(function () {return publish(stage,ww,label);}).then(function () {stage=null;store.remove(stageKey);});
         }).then(function () {cleanup();return true;},function (e) {
             function finish() {cleanup();throw e;}
-            if (!stage || stage.name === "Games") {return finish();}
+            if (!stage || stage.name === label) {return finish();}
             return Promise.resolve(stage.deleteAsync()).then(function () {store.remove(stageKey);return finish();},finish);
         });
     }
-    var api={run:run,directory:directory,extract:extract,readHandle:readHandle,writeTreeEntry:writeTreeEntry};
+    function run(local,progress) {
+        return importTree(local,progress,{file:"WindWakerHD.zip",parents:["WWHD"],target:"Games",stageKey:"ZeldaWwhdImportStage",
+            fallback:root.ZeldaHdSplit && root.ZeldaHdSplit.getSource});
+    }
+    var api={run:run,importTree:importTree,directory:directory,extract:extract,readHandle:readHandle,writeTreeEntry:writeTreeEntry};
     if (typeof module !== "undefined" && module.exports) {module.exports=api;} else {root.ZeldaWwhdImport=api;}
 }(this));

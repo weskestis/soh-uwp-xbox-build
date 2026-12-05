@@ -2,6 +2,8 @@
     "use strict";
     var cat = window.ZeldaCatalog, games = [], targets = {}, files = {}, platform;
     var current = null, page = "games", pending = false, busy = false, importing = false, ap, profile = null;
+    var soloChoice=null, campaigns=Object.create(null);
+    try {soloChoice=localStorage.getItem("zelda.soloCampaign");} catch (ignored) {}
     var pages = {games:"games-tab",imports:"imports-tab",archipelago:"ap-tab"};
     function el(id) { return document.getElementById(id); }
     function msg(m) { el("message").textContent = m; }
@@ -27,25 +29,94 @@
             list.appendChild(b);
         });
     }
-    function render() {
-        var solo=targets.fusion && targets.fusion.solo;
-        var soloReady=Array.isArray(solo) && solo.indexOf("oot")>=0 && solo.indexOf("mm")>=0;
-        el("solo-campaign").hidden=!soloReady;
-        if (soloReady) {
-            ["oot","mm"].forEach(function (id) {
-                var game=games.filter(function (g) {return g.id===id;})[0];
-                el("solo-"+id).disabled=!game || pending || busy || importing || !cat.ready(game,files);
+    function hasSolo(id) {
+        var target=targets[id==="tp" ? "twilight" : "fusion"];
+        return !!target && Array.isArray(target.solo) && target.solo.indexOf(id)>=0;
+    }
+    function usableCampaign(choice) {
+        var campaign=campaigns[choice];
+        return campaign && hasSolo("oot") && hasSolo("mm") && (!campaign.players.tp || hasSolo("tp"));
+    }
+    function chooseCampaign(choice) {
+        if (!usableCampaign(choice)) {return;}
+        soloChoice=choice;
+        try {localStorage.setItem("zelda.soloCampaign",choice);} catch (ignored) {}
+        render();
+    }
+    function refreshCampaigns(preferred) {
+        if (!hasSolo("oot") || !hasSolo("mm")) {return Promise.resolve();}
+        var bundled=hasSolo("tp") ? ["pair","twilight"] : ["pair"];
+        var tool=window.ZeldaSoloImport, list=el("solo-imported");
+        var installed=Promise.resolve().then(function () {return tool ? tool.list(platform.local) : [];});
+        var listingError;
+        installed=installed.catch(function (e) {
+            listingError=e;
+            return Object.keys(campaigns).filter(function (id) {return /^[a-f0-9]{64}$/.test(id);})
+                .map(function (id) {return campaigns[id];});
+        });
+        return Promise.all([Promise.all(bundled.map(platform.campaignIndex)),installed]).then(function (data) {
+            var next=Object.create(null);
+            bundled.forEach(function (choice,i) {next[choice]=data[0][i];});
+            empty(list);
+            data[1].forEach(function (campaign) {
+                next[campaign.id]=campaign;
+                var b=node("button","Seed "+campaign.seed+" · "+campaign.id.slice(0,8));
+                b.setAttribute("data-campaign",campaign.id);
+                b.onclick=function () {if (!pending && !busy && !importing) {chooseCampaign(campaign.id);}};
+                list.appendChild(b);
             });
-            el("solo-note").textContent=(files["soh/oot.o2r"] && files["soh/oot.o2r"].ok &&
-                files["2ship/mm.o2r"] && files["2ship/mm.o2r"].ok) ?
-                "Both game archives are available." : "Upload soh/oot.o2r and 2ship/mm.o2r for both worlds.";
-        }
-        nativeControls();
+            campaigns=next;
+            if (preferred && usableCampaign(preferred)) {chooseCampaign(preferred);}
+            if (!usableCampaign(soloChoice)) {soloChoice=usableCampaign("twilight") ? "twilight" : "pair";}
+            if (listingError) {throw listingError;}
+        });
+    }
+    function renderSolo() {
+        var ready=hasSolo("oot") && hasSolo("mm"), locked=pending || busy || importing;
+        el("solo-campaign").hidden=!ready;
+        if (!ready) {return;}
+        var campaign=campaigns[soloChoice], useTp=!!(campaign && campaign.players.tp && hasSolo("tp"));
+        el("solo-picker").hidden=false;
+        el("solo-three").hidden=!hasSolo("tp");
+        el("solo-tp").hidden=el("solo-tp-help").hidden=!useTp;
+        el("solo-import").disabled=locked || !window.ZeldaSoloImport;
+        Array.prototype.forEach.call(document.querySelectorAll("[data-campaign]"),function (b) {
+            var choice=b.getAttribute("data-campaign");
+            b.disabled=locked || !usableCampaign(choice);
+            b.setAttribute("aria-pressed",choice===soloChoice ? "true" : "false");
+            if (campaigns[choice] && campaigns[choice].players.tp && !hasSolo("tp")) {
+                b.textContent="Seed "+campaigns[choice].seed+" · Requires the Twilight Princess adapter";
+            }
+        });
+        var absent=[], players=[];
+        ["oot","mm","tp"].forEach(function (id) {
+            var g=games.filter(function (game) {return game.id===id;})[0], slot=campaign && campaign.players[id];
+            var button=el("solo-"+id), available=g && cat.ready(g,files);
+            button.disabled=locked || !slot || !hasSolo(id) || !available;
+            if (slot && g) {
+                button.textContent="Play "+slot;
+                players.push(g.title+" as "+slot);
+                if (!available) {absent.push(g.title);}
+            }
+        });
+        el("solo-description").textContent=campaign ? "Seed "+campaign.seed+" · "+players.join(" · ") : "Reading campaigns…";
+        el("solo-note").textContent=!campaign ? "" : absent.length ? "Upload needed: "+absent.join(", ")+". See Portal uploads." :
+            "Save each world before switching and use a separate save for each campaign.";
+    }
+    function render() {
+        renderSolo();
+        el("rescan").disabled=pending || importing || busy;
         if (!current) { el("play").disabled=true; return; }
         var target=targets[current.engine], ready=cat.ready(current,files);
+        el("fusion-zip").hidden=current.engine!=="fusion";
+        el("extract-fusion").disabled=busy || importing || !window.ZeldaFusionImport;
+        el("wwgc-zip").hidden=current.id!=="ww";
+        el("extract-wwgc-textures").disabled=busy || importing || !window.ZeldaWwgcImport;
         el("wwhd-zip").hidden=current.id!=="wwhd";
         el("extract-wwhd").disabled=busy || importing || !window.ZeldaWwhdImport;
         el("extract-wwhd-mod").disabled=busy || importing || !window.ZeldaHdModImport;
+        el("wwhd-runtime").hidden=current.id!=="wwhd" || target.version!=="0.3.0.3";
+        el("extract-wwhd-runtime").disabled=busy || importing || !window.ZeldaHdModImport;
         var buttons=document.querySelectorAll("[data-game]");
         Array.prototype.forEach.call(buttons,function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-game")===current.id ? "true" : "false"); });
         el("edition").textContent=current.edition+" · "+target.version;
@@ -72,19 +143,22 @@
     function scan() {
         if (!platform || pending || !games.length) { return Promise.resolve(); }
         pending=true; el("rescan").disabled=true; render();
-        return platform.scan(games).then(function (r) { files=r; msg("File scan complete"); }, function (e) { msg(e.message); })
-            .then(function () { pending=false; el("rescan").disabled=false; render(); });
+        var errors=[];
+        function failed(e) {errors.push(e.message || "File scan failed");}
+        return Promise.all([platform.scan(games).then(function (r) {files=r;},failed),refreshCampaigns().catch(failed)])
+            .then(function () {msg(errors.join(" ") || "File scan complete"); pending=false; render();});
     }
-    function launch(nativeMenu,soloId) {
+    function launch(nativeMenu,soloId,onlineTp) {
         var chosen=soloId ? games.filter(function (g) {return g.id===soloId;})[0] : current;
         var browse = nativeMenu===true && chosen && chosen.id==="wwhd";
+        if (soloId && (!usableCampaign(soloChoice) || !campaigns[soloChoice].players[soloId] || !hasSolo(soloId))) {return;}
         if (!chosen || busy || pending || importing || (!browse && !cat.ready(chosen,files))) { return; }
         busy=true; render();
         // Recheck the selected game's inputs in case Device Portal changed them.
         platform.scan([chosen]).then(function (fresh) {
             Object.keys(fresh).forEach(function (p) { files[p]=fresh[p]; });
             if (!browse && !cat.ready(chosen,files)) { throw Error("Game data changed. Check the upload paths."); }
-            return platform.launch(chosen,targets[chosen.engine],!!soloId);
+            return platform.launch(chosen,targets[chosen.engine],soloId ? soloChoice : null,onlineTp===true);
         }).then(function () { msg("Opened " + chosen.title); },function (e) { msg(e.message || "Launch failed"); })
             .then(function () { busy=false; render(); });
     }
@@ -168,7 +242,7 @@
     el("open-twilight-ap").onclick=function () {
         var game=games.filter(function (g) { return g.id==="tp"; })[0];
         if (!game) { return; }
-        current=game; render(); launch(false);
+        current=game; render(); launch(false,null,true);
     };
     el("save-native").onclick=function () {
         var s=ap && ap.snapshot(), core=profile && coreForGame(profile.game);
@@ -190,6 +264,28 @@
         var help=el("solo-help-text"); help.hidden=!help.hidden;
         el("solo-help").setAttribute("aria-expanded", help.hidden ? "false" : "true");
     };
+    [["solo-two","pair"],["solo-three","twilight"]].forEach(function (pair) {
+        el(pair[0]).onclick=function () {
+            if (!pending && !busy && !importing) {chooseCampaign(pair[1]);}
+        };
+    });
+    el("solo-import").onclick=function () {
+        var tool=window.ZeldaSoloImport, status=el("solo-import-status");
+        if (!tool || !platform || busy || importing || pending || !hasSolo("oot") || !hasSolo("mm")) {return;}
+        importing=true; render();
+        function progress(text) {status.textContent=text;}
+        var preferred;
+        progress("Opening Imports/Zelda-Seed.zip…");
+        return Promise.resolve().then(function () {return tool.run(platform.local,progress);}).then(function (result) {
+            preferred=result.id;
+            progress("Imported seed "+result.seed+"."+ (result.players.tp && !hasSolo("tp") ?
+                " This campaign requires the Twilight Princess adapter." : " You can remove the seed ZIP from Imports."));
+        },function (e) {progress(e.message || "Seed import failed.");}).then(function () {
+            return refreshCampaigns(preferred);
+        }).catch(function (e) {progress(status.textContent+" Campaign list could not be refreshed. "+(e.message || ""));})
+          .then(function () {importing=false; render();});
+    };
+    el("solo-tp").onclick=function () {launch(false,"tp");};
     el("solo-oot").onclick=function () {launch(false,"oot");};
     el("solo-mm").onclick=function () {launch(false,"mm");};
     function importZip(tool, statusId, filename) {
@@ -204,7 +300,14 @@
             },function (e) { progress(e.message || "Import failed"); })
             .then(function () { importing=false; render(); return scan(); });
     }
+    el("extract-wwgc-textures").onclick=function () {importZip(window.ZeldaWwgcImport,"wwgc-texture-status","WindWaker-Textures.zip");};
     el("extract-wwhd").onclick=function () { importZip(window.ZeldaWwhdImport,"zip-status","WindWakerHD.zip"); };
+    el("extract-fusion").onclick=function () {importZip(window.ZeldaFusionImport,"fusion-import-status","Fusion-Game-Archives.zip");};
+    el("extract-wwhd-runtime").onclick=function () {
+        var importer=window.ZeldaHdModImport;
+        if (!importer || !targets.wwhd || targets.wwhd.version!=="0.3.0.3") {return;}
+        importZip({run:importer.runRuntime},"wwhd-runtime-status","WindWakerHD-Runtime.zip");
+    };
     el("extract-wwhd-mod").onclick=function () { importZip(window.ZeldaHdModImport,"wwhd-mod-status","WindWakerHD-Mod.zip"); };
     show("games");
     try {

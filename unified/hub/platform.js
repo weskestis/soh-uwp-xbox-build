@@ -101,35 +101,55 @@
                 }));
             });
         }
-        function activateSolo(game) {
-            var source, campaign;
-            return Promise.resolve(pkg.installedLocation.getFolderAsync("hub")).then(function (hub) {
-                return hub.getFolderAsync("campaigns");
-            }).then(function (dir) {
-                source=dir; return dir.getFileAsync("index.json");
-            }).then(function (file) {
-                return storage.FileIO.readTextAsync(file);
-            }).then(function (data) {
-                campaign=JSON.parse(data);
-                if (!/^[0-9a-f]{64}$/.test(campaign.id) || !campaign.seed || !campaign.players[game.id]) {
-                    throw Error("The bundled campaign index is incomplete.");
-                }
-                return Promise.all([folder("Archipelago/solo"),source.getFileAsync(campaign.id+".json")]);
-            }).then(function (pair) {
-                // Keep bytes identical to the signed plan, including on a retry.
-                return pair[1].copyAsync(pair[0],"room-import.tmp",storage.NameCollisionOption.generateUniqueName);
-            }).then(function (tmp) {
-                return Promise.resolve(tmp.renameAsync(campaign.id+".json",storage.NameCollisionOption.replaceExisting))
-                    .catch(function (e) {return Promise.resolve(tmp.deleteAsync()).then(function () {throw e;});});
-            }).then(function () {
-                return folder("Archipelago");
-            }).then(function (dir) {
-                return replaceText(dir,game.id+"-solo.json",JSON.stringify({
-                    enabled:true,url:"solo://"+campaign.id,name:campaign.players[game.id],expectedSeed:campaign.seed
-                }));
+        function campaignEntry(choice) {
+            var imported=/^[a-f0-9]{64}$/.test(choice);
+            if (!imported && choice!=="pair" && choice!=="twilight") {
+                return Promise.reject(Error("Choose an installed campaign."));
+            }
+            var directory=imported ? folder("Archipelago/solo/imported") :
+                Promise.resolve(pkg.installedLocation.getFolderAsync("hub")).then(function (hub) {
+                    return hub.getFolderAsync("campaigns");
+                });
+            return directory.then(function (dir) {
+                var name=imported ? choice+".json" : choice==="twilight" ? "twilight.json" : "index.json";
+                return Promise.resolve(dir.getFileAsync(name)).then(function (file) {
+                    return storage.FileIO.readTextAsync(file);
+                }).then(function (text) {
+                    var index=JSON.parse(text), slots=index.players;
+                    if (!/^[a-f0-9]{64}$/.test(index.id) || (imported && index.id!==choice) ||
+                            typeof index.seed!=="string" || !index.seed || !slots ||
+                            typeof slots.oot!=="string" || !slots.oot || typeof slots.mm!=="string" || !slots.mm ||
+                            ("tp" in slots && (typeof slots.tp!=="string" || !slots.tp))) {
+                        throw Error("The campaign index is incomplete. Import this seed again.");
+                    }
+                    return {index:index, source:imported ? null : dir};
+                });
             });
         }
-        function launch(game, target, soloMode) {
+        function prepareSolo(game, choice) {
+            return campaignEntry(choice).then(function (entry) {
+                var campaign=entry.index;
+                if (!campaign.players[game.id]) { throw Error("This campaign has no slot for this game."); }
+                return folder("Archipelago/solo").then(function (dir) {
+                    var filename=campaign.id+".json";
+                    if (!entry.source) { return dir.getFileAsync(filename); }
+                    return Promise.resolve(entry.source.getFileAsync(filename)).then(function (file) {
+                        return file.copyAsync(dir,"room-import.tmp",storage.NameCollisionOption.generateUniqueName);
+                    }).then(function (tmp) {
+                        return Promise.resolve(tmp.renameAsync(filename,storage.NameCollisionOption.replaceExisting))
+                            .catch(function (e) {return Promise.resolve(tmp.deleteAsync()).then(function () {throw e;});});
+                    });
+                }).then(function () {
+                    return {enabled:true,url:"solo://"+campaign.id,name:campaign.players[game.id],expectedSeed:campaign.seed};
+                });
+            });
+        }
+        function activateSolo(game, config) {
+            return folder("Archipelago").then(function (dir) {
+                return replaceText(dir,game.id+"-solo.json",JSON.stringify(config));
+            });
+        }
+        function launch(game, target, soloMode, onlineTp) {
             if (!target || target.id !== game.engine || target.scheme !== "wk-zelda-" + game.engine) {
                 return Promise.reject(Error("Game engine missing from this package."));
             }
@@ -139,15 +159,28 @@
                     target.solo.indexOf("oot")<0 || target.solo.indexOf("mm")<0)) {
                     return Promise.reject(Error("This package does not contain both local campaign adapters."));
                 }
-                prepare=selection(game.selection).then(function () {
-                    if (soloMode) {return activateSolo(game);}
-                    if (target.solo && target.solo.length) {
-                        return clearSolo(game.id==="combo" ? ["oot","mm"] : [game.id==="mm" ? "mm" : "oot"]);
-                    }
+                prepare=(soloMode ? prepareSolo(game,soloMode) : prepare).then(function (config) {
+                    return selection(game.selection).then(function () {
+                        if (config) {return activateSolo(game,config);}
+                        if (target.solo && target.solo.length) {
+                            return clearSolo(game.id==="combo" ? ["oot","mm"] : [game.id==="mm" ? "mm" : "oot"]);
+                        }
+                    });
                 });
             }
             else if (game.engine === "twilight") {
-                prepare = prepare.then(function () { return root.ZeldaEnginePaths.prepareTwilight(local); });
+                if (soloMode && (!Array.isArray(target.solo) || target.solo.indexOf("tp")<0)) {
+                    return Promise.reject(Error("This package does not contain the Twilight Princess local adapter."));
+                }
+                if (onlineTp && (!Array.isArray(target.archipelago) || target.archipelago.indexOf("tp")<0)) {
+                    return Promise.reject(Error("This package does not contain the Twilight Princess online adapter."));
+                }
+                prepare=(soloMode ? prepareSolo(game,soloMode) : prepare).then(function (config) {
+                    return root.ZeldaEnginePaths.prepareTwilight(local,!!(config || onlineTp)).then(function () {
+                        if (config) {return activateSolo(game,config);}
+                        if (target.solo && target.solo.length) {return clearSolo(["tp"]);}
+                    });
+                });
             }
             return prepare.then(function () {
                 var opts = new w.System.LauncherOptions();
@@ -156,7 +189,9 @@
                 return w.System.Launcher.launchUriAsync(new w.Foundation.Uri(uri), opts);
             }).then(function (success) { if (!success) { throw Error("Xbox could not activate the packaged engine."); } });
         }
-        return {scan:scan, catalog:catalogFile, launch:launch, nativeConfig:nativeConfig, local:local, family:pkg.id.familyName};
+        return {scan:scan, catalog:catalogFile, campaignIndex:function (choice) {
+            return campaignEntry(choice).then(function (entry) {return entry.index;});
+        }, launch:launch, nativeConfig:nativeConfig, local:local, family:pkg.id.familyName};
     }
     if (typeof module !== "undefined" && module.exports) { module.exports=platform; } else { root.ZeldaPlatform=platform; }
 }(this));
