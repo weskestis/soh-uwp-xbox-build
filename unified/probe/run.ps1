@@ -28,7 +28,7 @@ $vendor="$work/headers/nlohmann"
 New-Item -ItemType Directory -Force $vendor | Out-Null
 Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
 if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne 'e832d339d9e0c042e7dff807754769d778cf5d6ae9730ce21eed56de99cb5e86'){throw 'JSON header digest mismatch'}
-$compile=@('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX','/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR',"/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers")
+$compile=@('/nologo','/EHsc','/std:c++20','/MD','/O1','/DUNICODE','/D_UNICODE','/DWINAPI_FAMILY=WINAPI_FAMILY_APP','/DNOMINMAX',"/I$inc","/I$ap","/I$source/../archipelago/tp","/I$work/headers")
 Run 'cl' ($compile + @('/c',"$source/room.cpp","$ap/Session.cpp"))
 foreach ($id in 1,2,3){
   $folder="$layout/Native/probe$id"
