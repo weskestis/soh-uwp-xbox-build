@@ -1,5 +1,10 @@
 #include "IndependentGame.h"
+#include <algorithm>
+#include <cstdint>
 #include <cstring>
+#include <map>
+#include <stdexcept>
+#include <sstream>
 #include <fstream>
 #include <string>
 #include <nlohmann/json.hpp>
@@ -13,6 +18,8 @@ constexpr Profile profiles[] = {
     {"mq-randomizer", true, true, false}
 };
 const Profile* selected = nullptr;
+std::string binding;
+std::string roomFolder;
 
 bool belongs(const fs::path& path) {
     std::ifstream file(path, std::ios::binary);
@@ -25,7 +32,9 @@ bool belongs(const fs::path& path) {
         if (type != 0 && type != 1) return false;
         bool randomized = type == 1;
         if (!randomized && sections.contains("randomizer")) return false;
-        bool ap = !base.value("apBinding", std::string()).empty();
+        const auto identity = base.value("apBinding", std::string());
+        const bool ap = !identity.empty();
+        if (ap && (binding.empty() || identity != binding)) return false;
         if (randomized != selected->randomizer || ap != selected->ap) return false;
         if (randomized) {
             const int mq = sections.at("randomizer").at("data").at("masterQuestDungeonCount").get<int>();
@@ -38,6 +47,8 @@ bool belongs(const fs::path& path) {
 }
 int ZeldaProfile_Select(int argc, char** argv) {
     selected = nullptr;
+    binding.clear();
+    roomFolder.clear();
     if (!argv || argc<2 || !argv[argc-2] || !argv[argc-1] || std::strcmp(argv[argc-2], "--zelda-profile")) return 0;
     for (const auto& profile : profiles) {
         if (!std::strcmp(profile.name, argv[argc-1])) { selected=&profile; return 1; }
@@ -48,10 +59,42 @@ const char* ZeldaProfile_Name() { return selected ? selected->name : ""; }
 int ZeldaProfile_Master() { return selected && selected->master; }
 int ZeldaProfile_Randomizer() { return selected && selected->randomizer; }
 int ZeldaProfile_Archipelago() { return selected && selected->ap; }
-fs::path ZeldaProfile_SaveDirectory(const fs::path& root) { return root / "Profiles" / ZeldaProfile_Name(); }
+const char* ZeldaProfile_ModFolder() { return ZeldaProfile_Master() ? "mq-mods" : "oot-mods"; }
+
+std::vector<fs::path> ZeldaProfile_ModFiles(const fs::path& shared, const fs::path& individual,
+                                          bool (*allowed)(std::string)) {
+    std::vector<fs::path> found;
+    for (const auto& root : {shared, individual}) {
+        std::error_code ec;
+        if (root.empty() || !fs::is_directory(root, ec)) continue;
+        std::vector<fs::path> paths;
+        for (const auto& node : fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied)) {
+            if (node.is_regular_file(ec) && allowed(node.path().extension().string())) paths.push_back(node.path());
+        }
+        std::sort(paths.begin(), paths.end());
+        found.insert(found.end(), paths.begin(), paths.end());
+    }
+    return found;
+}
+bool ZeldaProfile_SetRoomBinding(const std::string& identity) {
+    if (!ZeldaProfile_Archipelago() || identity.empty() || !binding.empty()) return false;
+    binding = identity;
+    // The index keeps paths short; file loading also requires the full authenticated identity.
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (unsigned char c : identity) { hash ^= c; hash *= 1099511628211ULL; }
+    std::ostringstream out;
+    out << std::hex << hash;
+    roomFolder = out.str();
+    return true;
+}
+fs::path ZeldaProfile_SaveDirectory(const fs::path& root) {
+    const auto dir = root / "Profiles" / ZeldaProfile_Name();
+    return ZeldaProfile_Archipelago() ? dir / (roomFolder.empty() ? "pending" : roomFolder) : dir;
+}
 
 void ZeldaProfile_ImportExistingFiles(const fs::path& root) {
     const auto dir = ZeldaProfile_SaveDirectory(root);
+    if (ZeldaProfile_Archipelago() && binding.empty()) return;
     fs::create_directories(dir);
     for (int slot=1; slot<=3; ++slot) {
         std::string filename = "file" + std::to_string(slot) + ".sav";

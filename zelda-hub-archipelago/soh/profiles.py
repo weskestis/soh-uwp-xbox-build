@@ -9,7 +9,8 @@ header = '#include "soh/Network/ZeldaArchipelago/IndependentGame.h"\n'
 def replace(path, old, new):
     p=game/path
     text=p.read_text(encoding="utf-8")
-    if new in text: return
+    if old not in text and new in text: return
+    if new in text and old in new: return
     if text.count(old)!=1: raise ValueError(f"Unexpected {path}: {old[:100]}")
     p.write_text(text.replace(old,new),encoding="utf-8")
 for name in ("IndependentGame.h","IndependentGame.cpp"):
@@ -53,3 +54,95 @@ replace(bridge,'extern "C" uint8_t Randomizer_IsSpoilerLoaded() {','extern "C" u
 replace(bridge,'extern "C" uint8_t Randomizer_IsSeedGenerated() {','extern "C" uint8_t Randomizer_IsSeedGenerated() {\n    if (ZeldaProfile_Archipelago()) return SohAP_PreparedForNewSave();')
 replace("soh/Network/ZeldaArchipelago/SohAP.h", "int SohAP_Prepare(void);", "int SohAP_Prepare(void);\nint SohAP_PreparedForNewSave(void);")
 replace(ap, 'extern "C" void SohAP_BindNewFile() {', 'extern "C" int SohAP_PreparedForNewSave() {\n    const auto ctx = Rando::Context::GetInstance();\n    return !pendingBinding.empty() && ctx->IsSeedGenerated() && ctx->GetSeedString() == pendingBinding;\n}\n\nextern "C" void SohAP_BindNewFile() {')
+# A trusted title host has already selected the game. The old in-core chooser
+# would otherwise wait indefinitely for a document the standalone app removed.
+replace("src/zelda3d/launcher/zelda3d_launcher.cpp",
+        '    const char* e = ShipGetEnvironmentVariable("ZELDA3D_LAUNCHER");\n    return !(e != nullptr && e[0] == \'0\');',
+        '    return 0;')
+launcher = game / "src/zelda3d/launcher/zelda3d_launcher.cpp"
+source = launcher.read_text(encoding="utf-8")
+start = source.index("int Zelda3D_LaunchMM(void) {")
+end = source.index("\n}",start) + 2
+launcher.write_text(source[:start] + "int Zelda3D_LaunchMM(void) { return 0; }" + source[end:],encoding="utf-8")
+
+# Profile-specific mods are loaded via the same native archive manager as shared
+# mods, after applying the stored priority order for this title.
+mods = "soh/Enhancements/mod_menu.cpp"
+replace(mods, '#include "mod_menu.h"', header+'#include "mod_menu.h"')
+replace(mods, '#define CVAR_ENABLED_MODS_NAME CVAR_SETTING("EnabledMods")',
+        '#define CVAR_ENABLED_MODS_NAME (ZeldaProfile_Master() ? CVAR_SETTING("EnabledModsMQ") : CVAR_SETTING("EnabledModsOoT"))')
+replace(mods, '#define CVAR_ENABLED_MODS_DEFAULT ""',
+        '#define CVAR_ENABLED_MODS_DEFAULT CVarGetString(CVAR_SETTING("EnabledMods"), "")')
+modFile = game / mods
+source = modFile.read_text(encoding="utf-8")
+start = source.index('    std::string modsPath = ', source.index("void UpdateModFiles("))
+end = source.index('\n}',start)
+source = source[:start]+'''    const auto shared = Ship::Context::LocateFileAcrossAppDirs("mods", kSohAppShortName);
+    const auto individual = Ship::Context::GetPathRelativeToAppDirectory(ZeldaProfile_ModFolder(), kSohAppShortName);
+    const auto discovered = ZeldaProfile_ModFiles(shared, individual, IsValidExtension);
+    for (const auto& path : discovered) {
+        const auto name = path.stem().generic_string();
+        filePaths[name] = path;
+        if (std::find(enabledModFiles.begin(), enabledModFiles.end(), name) == enabledModFiles.end()) {
+            enabledModFiles.push_back(name);
+            changed = true;
+        }
+    }
+    if (init) {
+        for (auto it = enabledModFiles.begin(); it != enabledModFiles.end();) {
+            auto file = filePaths.find(*it);
+            if (file == filePaths.end()) {
+                it = enabledModFiles.erase(it);
+                changed = true;
+            } else {
+                GetArchiveManager()->AddArchive(file->second.generic_string());
+                ++it;
+            }
+        }
+    }
+    if (changed) SetEnabledModsCVarValue();'''+source[end:]
+modFile.write_text(source, encoding="utf-8")
+moddir = "soh/host/mod_directory.cpp"
+replace(moddir, '#include "mod_directory.h"', header+'#include "mod_directory.h"')
+replace(moddir,'        std::string modsPath = ','        std::filesystem::create_directories(Ship::Context::GetPathRelativeToAppDirectory(ZeldaProfile_ModFolder(), kSohAppShortName));\n        std::string modsPath = ')
+
+# First successful AP authentication activates exactly that room's three save slots.
+# This happens while the user is still in file select, including on a slow network.
+replace("soh/SaveManager.h", "    void SaveGlobal();", "    void SaveGlobal();\n    void RefreshProfileFiles();")
+replace(save, "    // Load files to initialize metadata\n", '''    RefreshProfileFiles();
+    saveBlock = nlohmann::json::object();
+    OTRGlobals::Instance->gRandoContext->ClearItemLocations();
+}
+
+void SaveManager::RefreshProfileFiles() {
+    const auto root = std::filesystem::path(Ship::Context::GetPathRelativeToAppDirectory("Save"));
+    ZeldaProfile_ImportExistingFiles(root);
+    fileMetaInfo = {};
+    // Load files to initialize metadata
+''')
+replace(save, "    saveBlock = nlohmann::json::object();\n    OTRGlobals::Instance->gRandoContext->ClearItemLocations();\n}\n\nvoid SaveManager::StartupCheckAndInitMeta",
+        "}\n\nvoid SaveManager::StartupCheckAndInitMeta")
+replace(save, "    ZeldaProfile_ImportExistingFiles(sSavePath);\n", "    // Profile imports are performed with the file-select metadata refresh.\n")
+replace("soh/SaveManager.h","    u8 randoSave;","    u8 randoSave;\n    char apBinding[1024];")
+replace(save,"    fileMetaInfo[fileNum].randoSave = isRando;",
+        '    SohUtils::CopyStringToCharArray(fileMetaInfo[fileNum].apBinding, baseBlock.value("apBinding", std::string()), sizeof(fileMetaInfo[fileNum].apBinding));\n    fileMetaInfo[fileNum].randoSave = isRando;')
+replace(save,"    fileMetaInfo[fileNum].randoSave = IS_RANDO;",
+        '    SohUtils::CopyStringToCharArray(fileMetaInfo[fileNum].apBinding, gSaveContext.ship.apBinding, sizeof(fileMetaInfo[fileNum].apBinding));\n    fileMetaInfo[fileNum].randoSave = IS_RANDO;')
+replace("soh/Network/ZeldaArchipelago/SohAP.h", "int SohAP_PreparedForNewSave(void);","int SohAP_PreparedForNewSave(void);\nvoid SohAP_PollFileSelect(void);\nint SohAP_SaveMatches(const char* identity);")
+replace(ap, '#include "SohAP.h"', '#include "soh/SaveManager.h"\n#include "SohAP.h"')
+replace(ap,'extern "C" int SohAP_Prepare() {','''extern "C" void SohAP_PollFileSelect() {
+    if (!ZeldaProfile_Archipelago()) return;
+    auto& room = GameSession();
+    room.poll();
+    if (room.ready() && ZeldaProfile_SetRoomBinding(room.binding())) SaveManager::Instance->RefreshProfileFiles();
+}
+extern "C" int SohAP_SaveMatches(const char* identity) {
+    if (!ZeldaProfile_Archipelago()) return identity && !identity[0];
+    auto& room = GameSession();
+    return identity && identity[0] && room.ready() && room.binding() == identity;
+}
+
+extern "C" int SohAP_Prepare() {''')
+replace(select,'static int FileChoose_IsSaveCompatible(const SaveFileMetaInfo* restrict meta) {',
+        '#include "soh/Network/ZeldaArchipelago/SohAP.h"\n\nstatic int FileChoose_IsSaveCompatible(const SaveFileMetaInfo* restrict meta) {\n    if (meta->valid && (meta->randoSave != ZeldaProfile_Randomizer() || !SohAP_SaveMatches(meta->apBinding))) return false;')
+replace(select,'void FileChoose_Main(GameState* thisx) {','void FileChoose_Main(GameState* thisx) {\n    SohAP_PollFileSelect();')
