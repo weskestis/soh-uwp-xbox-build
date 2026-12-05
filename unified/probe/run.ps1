@@ -156,7 +156,8 @@ $env:SKIP_REQUIREMENTS_UPDATE='1'
 $env:PYTHONUTF8='1'
 Run python @("$source/online-fixture.py",$serverSource,$work,$local)
 Run 'CheckNetIsolation' @('LoopbackExempt','-a',"-n=$($registered.PackageFamilyName)")
-$server=Start-Process -FilePath (Get-Command python).Source -WorkingDirectory $serverSource -PassThru -NoNewWindow -ArgumentList @('-u','MultiServer.py',"$work/room.archipelago",'--host','127.0.0.1','--port','49873','--disable_save') -RedirectStandardOutput "$work/server.log" -RedirectStandardError "$work/server-errors.log"
+$serverPort=(Get-Content -Raw "$work/server-port.txt").Trim()
+$server=Start-Process -FilePath (Get-Command python).Source -WorkingDirectory $serverSource -PassThru -NoNewWindow -ArgumentList @('-u','MultiServer.py',"$work/room.archipelago",'--host','127.0.0.1','--port',$serverPort,'--disable_save') -RedirectStandardOutput "$work/server.log" -RedirectStandardError "$work/server-errors.log"
 try {
     $deadline=[datetime]::UtcNow.AddSeconds(15)
     while(-not (Select-String -Quiet -Path "$work/server.log","$work/server-errors.log" -Pattern 'Hosting game at') -and [datetime]::UtcNow -lt $deadline){Start-Sleep -Milliseconds 200}
