@@ -1,0 +1,25 @@
+name: Read focused MM compile audit
+on:
+  push:
+    branches: [codex/zelda-unified-mm-ap-20261205]
+    paths: [.github/workflows/zelda-mm-audit-readback.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  previous:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Read previous MM import audit results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/145622395011/logs" > "$RUNNER_TEMP/mm-job.txt"
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          text=Path(os.environ['RUNNER_TEMP'],'mm-job.txt').read_text()
+          for line in text.splitlines():
+              if 'Error:' in line or 'Unsupported' in line or 'unexpected non' in line.lower() or 'core import' in line.lower() or 'desktop callback' in line.lower():
+                  if 'warning' not in line.lower(): print(line[:900])
+          PY

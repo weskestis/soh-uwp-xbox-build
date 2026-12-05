@@ -2,6 +2,7 @@ name: Zelda Unified AP - native MM core
 on:
   push:
     branches: [codex/zelda-unified-mm-ap-20261205]
+    paths: [archipelago/**]
   workflow_dispatch:
 permissions:
   contents: write
@@ -98,6 +99,8 @@ jobs:
         with:
           name: zelda-unified-mm-ap-diagnostics
           path: |
+            fusion/scratch/fusion-mm-diagnostics/*.txt
             fusion/scratch/fusion-mm-diagnostics/*.log
+            fusion/scratch/build-fusion-mm/mm/Release/mm_core.dll
             fusion/scratch/vcpkg/buildtrees/*/*.log
           if-no-files-found: ignore
