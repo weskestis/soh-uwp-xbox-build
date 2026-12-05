@@ -24,7 +24,7 @@ $ap=Join-Path $source '../archipelago/native'
 $vendor="$work/headers/nlohmann"
 New-Item -ItemType Directory -Force $vendor | Out-Null
 Invoke-WebRequest -UseBasicParsing -Uri 'https://raw.githubusercontent.com/nlohmann/json/v3.10.5/single_include/nlohmann/json.hpp' -OutFile "$vendor/json.hpp"
-if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne '32acaa6c1c85035d95a07653d589e1c1b296ea5b7a2f9b35220797891e4b7a85'){throw 'JSON header digest mismatch'}
+if((Get-FileHash "$vendor/json.hpp").Hash.ToLower() -ne 'e832d339d9e0c042e7dff807754769d778cf5d6ae9730ce21eed56de99cb5e86'){throw 'JSON header digest mismatch'}
 foreach ($id in 1,2){
   $folder="$layout/Native/probe$id"
   New-Item -ItemType Directory -Force $folder | Out-Null
